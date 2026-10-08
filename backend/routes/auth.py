@@ -17,9 +17,9 @@ def register(user_in: UserRegister, db: Session = Depends(get_db)):
     user = User(
         email=user_in.email,
         username=user_in.username,
-        full_name=user_in.full_name or "Tanmay",
+        full_name=user_in.full_name or "Coder",
         hashed_password=get_password_hash(user_in.password),
-        streak=14
+        streak=1
     )
     db.add(user)
     db.commit()
@@ -44,6 +44,30 @@ def login(user_in: UserLogin, db: Session = Depends(get_db)):
             detail="Incorrect username/email or password",
             headers={"WWW-Authenticate": "Bearer"}
         )
+
+    token = create_access_token({"sub": user.username})
+    return TokenResponse(
+        access_token=token,
+        token_type="bearer",
+        user=UserResponse.model_validate(user)
+    )
+
+@router.post("/demo", response_model=TokenResponse)
+def demo_login(db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.username == "tanmay").first()
+    if not user:
+        user = db.query(User).first()
+    if not user:
+        user = User(
+            email="tanmay@example.com",
+            username="tanmay",
+            full_name="Tanmay Chouhan",
+            hashed_password=get_password_hash("teetcode123"),
+            streak=14
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
 
     token = create_access_token({"sub": user.username})
     return TokenResponse(

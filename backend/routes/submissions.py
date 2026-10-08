@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import Problem, Submission, User
-from ..schemas import CodeRunRequest, CodeRunResponse, SubmissionCreate, AIReviewResponse
+from ..schemas import CodeRunRequest, CodeRunResponse, SubmissionCreate
 from ..runner import execute_code
 from ..ai_engine import AICoachEngine
 from ..auth import get_current_user_optional
@@ -52,6 +52,7 @@ def submit_code(
     ai_review_obj = AICoachEngine.generate_code_review(problem, req.code, req.language, exec_res)
     ai_review_dict = ai_review_obj.model_dump()
 
+    # If unauthenticated, link to demo/guest user 1 if exists, otherwise first user
     user_id = current_user.id if current_user else 1
 
     submission = Submission(
@@ -86,18 +87,19 @@ def get_submissions_for_problem(
     subs = db.query(Submission).filter(
         Submission.problem_id == problem_id,
         Submission.user_id == user_id
-    ).order_by(Submission.created_at.desc()).limit(10).all()
+    ).order_by(Submission.created_at.desc()).limit(20).all()
 
     return [
         {
             "id": s.id,
             "status": s.status,
             "language": s.language,
+            "code": s.code,
             "passed_tests": s.passed_tests,
             "total_tests": s.total_tests,
             "execution_time_ms": s.execution_time_ms,
             "memory_kb": s.memory_kb,
-            "created_at": s.created_at.isoformat(),
+            "created_at": s.created_at.isoformat() if s.created_at else "",
             "ai_review": json.loads(s.ai_review) if s.ai_review else None
         } for s in subs
     ]

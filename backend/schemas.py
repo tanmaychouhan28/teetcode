@@ -120,6 +120,7 @@ class AICoachChatRequest(BaseModel):
     action_type: Optional[str] = "chat" # chat, hint, explain_concept, check_approach, find_mistake, explain_complexity, show_solution
     hint_level: Optional[int] = 1 # 1 to 5
     socratic_mode: Optional[bool] = True
+    api_key: Optional[str] = None
 
 class AICoachChatResponse(BaseModel):
     reply: str
@@ -140,6 +141,7 @@ class MockInterviewStepRequest(BaseModel):
     user_input: str
     code: Optional[str] = None
     language: Optional[str] = "python"
+    api_key: Optional[str] = None
 
 class MockInterviewReport(BaseModel):
     problem_solving: str

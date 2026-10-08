@@ -14,7 +14,8 @@ import {
   Sparkles,
   ChevronRight,
   ShieldCheck,
-  Compass
+  Compass,
+  X
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { TeetCodeLogo } from './TeetCodeLogo';
@@ -51,8 +52,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const navItems: { id: PageId; label: string; icon: React.ReactNode; badge?: string }[] = [
     { id: 'dashboard', label: 'Explore & Home', icon: <LayoutDashboard size={17} /> },
-    { id: 'problems', label: 'Problem Catalog', icon: <Code2 size={17} />, badge: '6 active' },
-    { id: 'roadmap', label: 'Study Plan Roadmap', icon: <GitFork size={17} />, badge: 'Graphs' },
+    { id: 'problems', label: 'Problem Catalog', icon: <Code2 size={17} />, badge: '13 active' },
+    { id: 'roadmap', label: 'Study Plan Roadmap', icon: <GitFork size={17} />, badge: 'DSA' },
     { id: 'ai-coach', label: 'Socratic AI Mentor', icon: <BotMessageSquare size={17} />, badge: 'AI' },
     { id: 'practice', label: 'Targeted Practice', icon: <TerminalSquare size={17} /> },
     { id: 'mock-interview', label: 'Mock Interview', icon: <Sparkles size={17} />, badge: 'Live' },
@@ -71,29 +72,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Mobile Backdrop */}
       {isOpenMobile && (
         <div 
-          className="fixed inset-0 bg-black/80 z-40 lg:hidden"
+          className="fixed inset-0 bg-black/80 backdrop-blur-xs z-50 lg:hidden"
           onClick={onCloseMobile}
         />
       )}
 
+      {/* Slide-out Drawer (Mobile Only, zero desktop footprint) */}
       <aside className={`
-        fixed lg:static top-0 left-0 bottom-0 z-50
-        w-64 bg-[#1F1F1F] border-r border-[#333333]
-        flex flex-col justify-between
-        transition-transform duration-150 ease-out select-none
-        ${isOpenMobile ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
+        fixed top-0 left-0 bottom-0 z-50 lg:hidden
+        w-72 bg-[#1F1F1F] border-r border-[#333333]
+        flex flex-col justify-between shadow-2xl
+        transition-transform duration-200 ease-in-out select-none
+        ${isOpenMobile ? 'translate-x-0' : '-translate-x-full pointer-events-none'}
       `}>
         {/* Top Header & Logo */}
         <div>
-          <div className="h-14 px-5 flex items-center justify-between border-b border-[#333333] bg-[#1A1A1A]">
+          <div className="h-14 px-4 flex items-center justify-between border-b border-[#333333] bg-[#1A1A1A]">
             <button 
               onClick={() => handleItemClick('dashboard')}
               className="flex items-center gap-2.5 text-left group cursor-pointer"
             >
               <TeetCodeLogo size="sm" />
             </button>
-            <div className="text-[10px] px-1.5 py-0.5 rounded bg-[#262626] border border-[#3C3C3C] text-[#A1A1AA] font-mono">
-              v2.0
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#262626] border border-[#3C3C3C] text-[#A1A1AA] font-mono">
+                v2.0
+              </span>
+              <button
+                onClick={onCloseMobile}
+                className="p-1.5 text-[#858585] hover:text-white rounded-md hover:bg-[#282828] transition-colors"
+                title="Close Navigation"
+              >
+                <X size={18} />
+              </button>
             </div>
           </div>
 

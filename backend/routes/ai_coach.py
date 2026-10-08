@@ -22,7 +22,8 @@ def coach_chat(req: AICoachChatRequest, db: Session = Depends(get_db)):
         messages=messages_list,
         action_type=req.action_type or "chat",
         hint_level=req.hint_level or 1,
-        socratic_mode=req.socratic_mode if req.socratic_mode is not None else True
+        socratic_mode=req.socratic_mode if req.socratic_mode is not None else True,
+        api_key=req.api_key
     )
 
     return AICoachChatResponse(**res)

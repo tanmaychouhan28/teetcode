@@ -120,21 +120,21 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
         {/* Left 9 Cols: Search, Category Chips & Problem Table */}
         <div className="lg:col-span-9 space-y-4">
           {/* Category Chips Bar */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
             {topicsList.map((t) => {
               const isSelected = selectedTopic === t.id;
               return (
                 <button
                   key={t.id}
                   onClick={() => setSelectedTopic(t.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1.5 ${
+                  className={`h-7 px-3 rounded-md text-xs font-medium whitespace-nowrap transition-all inline-flex items-center gap-1.5 leading-none ${
                     isSelected
                       ? 'bg-[#FFA116] text-black font-semibold shadow-sm'
                       : 'bg-[#262626] text-[#A1A1AA] hover:text-white hover:bg-[#323232] border border-[#333333]'
                   }`}
                 >
                   <span>{t.name}</span>
-                  <span className={`text-[10px] font-mono ${isSelected ? 'text-black/70' : 'text-[#71717A]'}`}>
+                  <span className={`text-[10px] font-mono leading-none ${isSelected ? 'text-black/80 font-bold' : 'text-[#71717A]'}`}>
                     {t.count}
                   </span>
                 </button>
@@ -143,16 +143,16 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
           </div>
 
           {/* Filter & Search Toolbar */}
-          <div className="p-3.5 bg-[#242424] border border-[#333333] rounded-xl flex flex-wrap items-center justify-between gap-3">
+          <div className="p-3 bg-[#242424] border border-[#333333] rounded-lg flex flex-wrap items-center justify-between gap-2.5">
             {/* Search input */}
             <div className="relative flex-1 min-w-[240px]">
-              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#858585]" />
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#858585]" />
               <input
                 type="text"
                 placeholder="Search questions, topics, or keywords..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-full pl-9 pr-8 py-1.5 bg-[#1A1A1A] border border-[#3C3C3C] rounded-lg text-xs text-white placeholder:text-[#858585] focus:outline-none focus:border-[#FFA116] font-sans"
+                className="w-full h-8 pl-9 pr-8 bg-[#1A1A1A] border border-[#3C3C3C] hover:border-[#4A4A4A] rounded-md text-xs text-white placeholder:text-[#858585] focus:outline-none focus:border-[#FFA116] font-sans"
               />
               <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono px-1 rounded bg-[#2A2A2A] text-[#858585] border border-[#3C3C3C]">
                 /
@@ -162,12 +162,12 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
             {/* Quick Filters */}
             <div className="flex items-center gap-2 flex-wrap text-xs">
               {/* Difficulty filter buttons */}
-              <div className="flex rounded-lg bg-[#1A1A1A] p-0.5 border border-[#3C3C3C]">
+              <div className="h-8 inline-flex items-center rounded-md bg-[#1A1A1A] p-0.5 border border-[#3C3C3C]">
                 {difficulties.map((diff) => (
                   <button
                     key={diff}
                     onClick={() => setSelectedDifficulty(diff)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
+                    className={`h-7 px-2.5 rounded text-xs font-medium transition-all inline-flex items-center leading-none ${
                       selectedDifficulty === diff
                         ? 'bg-[#333333] text-white shadow-sm font-semibold'
                         : 'text-[#A1A1AA] hover:text-white'
@@ -179,12 +179,12 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
               </div>
 
               {/* Status filter buttons */}
-              <div className="flex rounded-lg bg-[#1A1A1A] p-0.5 border border-[#3C3C3C] hidden sm:flex">
+              <div className="h-8 inline-flex items-center rounded-md bg-[#1A1A1A] p-0.5 border border-[#3C3C3C] hidden sm:inline-flex">
                 {statuses.map((st) => (
                   <button
                     key={st}
                     onClick={() => setSelectedStatus(st)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
+                    className={`h-7 px-2.5 rounded text-xs font-medium transition-all inline-flex items-center leading-none ${
                       selectedStatus === st
                         ? 'bg-[#333333] text-white shadow-sm font-semibold'
                         : 'text-[#A1A1AA] hover:text-white'
@@ -198,7 +198,7 @@ export const ProblemsView: React.FC<ProblemsViewProps> = ({
               {/* Pick Random Problem Button */}
               <button
                 onClick={handlePickRandom}
-                className="px-3 py-1.5 rounded-lg bg-[#282828] border border-[#3C3C3C] hover:border-[#FFA116] hover:bg-[#323232] text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="h-8 px-3 rounded-md bg-[#282828] border border-[#3C3C3C] hover:border-[#FFA116] hover:bg-[#323232] text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer leading-none"
                 title="Pick a random problem"
               >
                 <Shuffle size={13} className="text-[#00B8A3]" />

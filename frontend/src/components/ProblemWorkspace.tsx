@@ -142,10 +142,36 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
     }
   };
 
-  // Next / Previous Problem navigation
-  const currentIndex = ALL_PROBLEMS_LIST.findIndex(p => p.slug === currentSlug);
-  const prevProblem = currentIndex > 0 ? ALL_PROBLEMS_LIST[currentIndex - 1] : null;
-  const nextProblem = currentIndex < ALL_PROBLEMS_LIST.length - 1 ? ALL_PROBLEMS_LIST[currentIndex + 1] : null;
+  // Problem Catalog and Submissions
+  const [problemCatalog, setProblemCatalog] = useState<{ slug: string; id: number; title: string; diff: string; topic: string }[]>([]);
+  const [submissionsList, setSubmissionsList] = useState<any[]>([]);
+  const [selectedSub, setSelectedSub] = useState<any | null>(null);
+
+  useEffect(() => {
+    api.getProblems().then(list => {
+      if (list && list.length > 0) {
+        setProblemCatalog(list.map(p => ({
+          slug: p.slug,
+          id: p.id,
+          title: p.title,
+          diff: p.difficulty,
+          topic: p.topics[0] || 'Algorithm'
+        })));
+      }
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (leftTab === 'submissions' && problem) {
+      api.getSubmissions(problem.id).then(setSubmissionsList).catch(() => {});
+    }
+  }, [leftTab, problem]);
+
+  // Next / Previous Problem navigation (Dynamic across all problems)
+  const activeProblemList = problemCatalog.length > 0 ? problemCatalog : ALL_PROBLEMS_LIST;
+  const currentIndex = activeProblemList.findIndex(p => p.slug === currentSlug);
+  const prevProblem = currentIndex > 0 ? activeProblemList[currentIndex - 1] : null;
+  const nextProblem = currentIndex >= 0 && currentIndex < activeProblemList.length - 1 ? activeProblemList[currentIndex + 1] : null;
 
   // Handle Language Change
   const handleLanguageChange = (newLang: string) => {
@@ -284,15 +310,15 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
   const currentProbMeta = ALL_PROBLEMS_LIST.find(p => p.slug === currentSlug) || { id: problem.id, title: problem.title };
 
   return (
-    <div className="h-[calc(100vh-3.25rem)] flex flex-col bg-[#1A1A1A] text-[#EFF1F6] overflow-hidden select-none">
+    <div className="h-[calc(100vh-50px)] flex flex-col bg-[#1A1A1A] text-[#EFF1F6] overflow-hidden select-none">
       {/* TOP LEETCODE TOOLBAR */}
-      <div className="h-11 bg-[#262626] border-b border-[#3C3C3C] px-4 flex items-center justify-between shrink-0">
+      <div className="h-10 bg-[#262626] border-b border-[#333333] px-4 flex items-center justify-between shrink-0">
         {/* Left: Problem Selector & Stepper */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             onClick={() => prevProblem && handleProblemChange(prevProblem.slug)}
             disabled={!prevProblem}
-            className="p-1 rounded text-[#A1A1AA] hover:text-white hover:bg-[#333333] disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
+            className="w-7 h-7 inline-flex items-center justify-center rounded-md text-[#A1A1AA] hover:text-white hover:bg-[#333333] disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
             title={prevProblem ? `Previous: ${prevProblem.title}` : 'First problem'}
           >
             <ChevronLeft size={16} />
@@ -301,7 +327,7 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
           <select
             value={currentSlug}
             onChange={(e) => handleProblemChange(e.target.value)}
-            className="py-1 px-2.5 bg-[#333333] border border-[#3C3C3C] rounded-md text-xs font-semibold text-white focus:outline-none focus:border-[#FFA116] cursor-pointer"
+            className="h-7 py-0 px-2.5 bg-[#2A2A2A] border border-[#3C3C3C] hover:border-[#4A4A4A] rounded-md text-xs font-semibold text-white focus:outline-none focus:border-[#FFA116] cursor-pointer"
           >
             {ALL_PROBLEMS_LIST.map((p) => (
               <option key={p.slug} value={p.slug}>
@@ -313,14 +339,14 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
           <button
             onClick={() => nextProblem && handleProblemChange(nextProblem.slug)}
             disabled={!nextProblem}
-            className="p-1 rounded text-[#A1A1AA] hover:text-white hover:bg-[#333333] disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
+            className="w-7 h-7 inline-flex items-center justify-center rounded-md text-[#A1A1AA] hover:text-white hover:bg-[#333333] disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
             title={nextProblem ? `Next: ${nextProblem.title}` : 'Last problem'}
           >
             <ChevronRight size={16} />
           </button>
 
           {/* Practice Timer */}
-          <div className="hidden sm:flex items-center gap-1.5 ml-2 px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#3C3C3C] text-xs font-mono text-[#A1A1AA]">
+          <div className="hidden sm:inline-flex h-7 items-center gap-1.5 ml-2 px-2.5 rounded-md bg-[#1E1E1E] border border-[#3C3C3C] text-xs font-mono text-[#A1A1AA] leading-none">
             <Clock size={12} className="text-[#FFA116]" />
             <span>{formatTimer(timerSeconds)}</span>
             <button
@@ -341,14 +367,14 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
         </div>
 
         {/* Right Action Bar: Run Code & Submit */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-2.5">
           {/* Socratic Coach Tab Switcher */}
           <button
             onClick={() => setLeftTab(leftTab === 'ai-coach' ? 'description' : 'ai-coach')}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium border transition-colors ${
+            className={`h-7 inline-flex items-center gap-1.5 px-3 rounded-md text-xs font-medium border transition-colors leading-none ${
               leftTab === 'ai-coach'
                 ? 'bg-[#00B8A3]/20 border-[#00B8A3] text-[#00B8A3]'
-                : 'bg-[#333333] border-[#3C3C3C] text-[#EFF1F6] hover:border-[#00B8A3]'
+                : 'bg-[#2A2A2A] border-[#3C3C3C] hover:border-[#00B8A3] text-[#EFF1F6]'
             }`}
           >
             <Sparkles size={13} className="text-[#00B8A3]" />
@@ -360,7 +386,7 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
           <button
             onClick={handleRunCode}
             disabled={isRunning || isSubmitting}
-            className="flex items-center gap-1.5 px-3.5 py-1 rounded-md bg-[#333333] hover:bg-[#444444] border border-[#444444] text-xs font-semibold text-white transition-colors disabled:opacity-50 cursor-pointer"
+            className="h-7 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-[#2C2C2C] hover:bg-[#383838] border border-[#3E3E3E] text-xs font-semibold text-white transition-colors disabled:opacity-50 cursor-pointer shadow-xs leading-none"
             title="Run code against sample test cases (Ctrl + ')"
           >
             <Play size={13} className="text-[#00B8A3] fill-[#00B8A3]" />
@@ -371,7 +397,7 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
           <button
             onClick={handleSubmitCode}
             disabled={isRunning || isSubmitting}
-            className="flex items-center gap-1.5 px-4 py-1 rounded-md bg-[#2CBB5D] hover:bg-[#26A653] active:bg-[#1E8A42] text-xs font-bold text-white transition-colors disabled:opacity-50 shadow-sm cursor-pointer"
+            className="h-7 inline-flex items-center gap-1.5 px-4 rounded-md bg-[#2CBB5D] hover:bg-[#26A653] active:bg-[#1E8A42] text-xs font-bold text-white transition-colors disabled:opacity-50 shadow-sm cursor-pointer leading-none"
             title="Submit solution for full evaluation"
           >
             <Send size={13} />
@@ -388,10 +414,10 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
           <div className="h-9 bg-[#262626] border-b border-[#333333] px-2 flex items-center gap-1 overflow-x-auto shrink-0 scrollbar-none">
             <button
               onClick={() => setLeftTab('description')}
-              className={`px-3 py-1.5 rounded-t text-xs font-medium transition-colors flex items-center gap-1.5 ${
+              className={`h-9 px-3 text-xs font-medium transition-colors inline-flex items-center gap-1.5 border-b-2 ${
                 leftTab === 'description'
-                  ? 'bg-[#1F1F1F] text-white border-t-2 border-[#FFA116] font-semibold'
-                  : 'text-[#A1A1AA] hover:text-white hover:bg-[#2A2A2A]'
+                  ? 'bg-[#1F1F1F] text-white border-[#FFA116] font-semibold'
+                  : 'border-transparent text-[#A1A1AA] hover:text-white hover:bg-[#2A2A2A]'
               }`}
             >
               <FileCode size={13} className="text-[#FFA116]" />
@@ -400,16 +426,16 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
 
             <button
               onClick={() => setLeftTab('editorial')}
-              className={`px-3 py-1.5 rounded-t text-xs font-medium transition-colors flex items-center gap-1.5 ${
+              className={`h-9 px-3 text-xs font-medium transition-colors inline-flex items-center gap-1.5 border-b-2 ${
                 leftTab === 'editorial'
-                  ? 'bg-[#1F1F1F] text-white border-t-2 border-[#FFA116] font-semibold'
-                  : 'text-[#A1A1AA] hover:text-white hover:bg-[#2A2A2A]'
+                  ? 'bg-[#1F1F1F] text-white border-[#FFA116] font-semibold'
+                  : 'border-transparent text-[#A1A1AA] hover:text-white hover:bg-[#2A2A2A]'
               }`}
             >
               <HelpCircle size={13} className="text-[#00B8A3]" />
               <span>Editorial & Hints</span>
               {problem.hints.length > 0 && (
-                <span className="text-[10px] px-1 rounded bg-[#333333] text-[#A1A1AA] font-mono">
+                <span className="text-[10px] px-1 py-0.2 rounded bg-[#333333] text-[#A1A1AA] font-mono leading-none">
                   {problem.hints.length}
                 </span>
               )}
@@ -417,10 +443,10 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
 
             <button
               onClick={() => setLeftTab('ai-coach')}
-              className={`px-3 py-1.5 rounded-t text-xs font-medium transition-colors flex items-center gap-1.5 ${
+              className={`h-9 px-3 text-xs font-medium transition-colors inline-flex items-center gap-1.5 border-b-2 ${
                 leftTab === 'ai-coach'
-                  ? 'bg-[#1F1F1F] text-white border-t-2 border-[#00B8A3] font-semibold'
-                  : 'text-[#A1A1AA] hover:text-white hover:bg-[#2A2A2A]'
+                  ? 'bg-[#1F1F1F] text-white border-[#00B8A3] font-semibold'
+                  : 'border-transparent text-[#A1A1AA] hover:text-white hover:bg-[#2A2A2A]'
               }`}
             >
               <Sparkles size={13} className="text-[#00B8A3]" />
@@ -430,10 +456,10 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
 
             <button
               onClick={() => setLeftTab('submissions')}
-              className={`px-3 py-1.5 rounded-t text-xs font-medium transition-colors flex items-center gap-1.5 ${
+              className={`h-9 px-3 text-xs font-medium transition-colors inline-flex items-center gap-1.5 border-b-2 ${
                 leftTab === 'submissions'
-                  ? 'bg-[#1F1F1F] text-white border-t-2 border-[#FFA116] font-semibold'
-                  : 'text-[#A1A1AA] hover:text-white hover:bg-[#2A2A2A]'
+                  ? 'bg-[#1F1F1F] text-white border-[#FFA116] font-semibold'
+                  : 'border-transparent text-[#A1A1AA] hover:text-white hover:bg-[#2A2A2A]'
               }`}
             >
               <Layers size={13} />
@@ -721,48 +747,83 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
             {/* TAB 4: SUBMISSIONS */}
             {leftTab === 'submissions' && (
               <div className="space-y-4">
-                <div className="border-b border-[#333333] pb-3">
-                  <h2 className="text-sm font-bold text-white font-mono uppercase tracking-wider">
-                    Recent Submissions
-                  </h2>
-                  <p className="text-xs text-[#A1A1AA] mt-1">
-                    Your real execution telemetry and benchmark records for {problem.title}.
-                  </p>
+                <div className="border-b border-[#333333] pb-3 flex items-center justify-between">
+                  <div>
+                    <h2 className="text-sm font-bold text-white font-mono uppercase tracking-wider">
+                      Recent Submissions
+                    </h2>
+                    <p className="text-xs text-[#A1A1AA] mt-1">
+                      Your real execution telemetry and benchmark records for {problem.title}.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => problem && api.getSubmissions(problem.id).then(setSubmissionsList)}
+                    className="p-1.5 text-xs text-[#A1A1AA] hover:text-white rounded bg-[#2A2A2A] border border-[#3C3C3C]"
+                    title="Refresh submissions"
+                  >
+                    <RotateCcw size={12} />
+                  </button>
                 </div>
 
-                <div className="space-y-2">
-                  <div className="p-3 bg-[#262626] border border-[#3C3C3C] rounded-lg flex items-center justify-between text-xs font-mono">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[#00B8A3] font-bold flex items-center gap-1">
-                          <CheckCircle2 size={13} />
-                          <span>Accepted</span>
-                        </span>
-                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#333333] text-[#A1A1AA]">
-                          C++
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-[#858585]">Runtime: 16 ms • Memory: 12.3 MB</div>
-                    </div>
-                    <span className="text-[#858585] text-[11px]">Just now</span>
+                {submissionsList.length === 0 ? (
+                  <div className="p-6 bg-[#262626] border border-[#333333] rounded-xl text-center space-y-2">
+                    <p className="text-xs text-[#A1A1AA]">No submissions yet for this problem.</p>
+                    <p className="text-[11px] text-[#666666]">Write your solution in the editor and click Submit to benchmark it.</p>
                   </div>
+                ) : (
+                  <div className="space-y-2">
+                    {submissionsList.map((sub, i) => {
+                      const isAcc = sub.status === 'Accepted';
+                      return (
+                        <div
+                          key={sub.id || i}
+                          onClick={() => setSelectedSub(selectedSub?.id === sub.id ? null : sub)}
+                          className="p-3 bg-[#262626] hover:bg-[#2A2A2A] border border-[#3C3C3C] rounded-lg cursor-pointer transition-colors text-xs font-mono"
+                        >
+                          <div className="flex items-center justify-between">
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2">
+                                <span className={`font-bold flex items-center gap-1 ${isAcc ? 'text-[#00B8A3]' : 'text-[#FF375F]'}`}>
+                                  {isAcc ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
+                                  <span>{sub.status}</span>
+                                </span>
+                                <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#333333] text-[#A1A1AA] uppercase">
+                                  {sub.language}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-[#858585]">
+                                Runtime: {sub.execution_time_ms} ms • Memory: {Math.round(sub.memory_kb / 1024 * 10) / 10} MB • Passed {sub.passed_tests}/{sub.total_tests}
+                              </div>
+                            </div>
+                            <span className="text-[#858585] text-[10px]">
+                              {sub.created_at ? new Date(sub.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recent'}
+                            </span>
+                          </div>
 
-                  <div className="p-3 bg-[#262626] border border-[#3C3C3C] rounded-lg flex items-center justify-between text-xs font-mono">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[#FF375F] font-bold flex items-center gap-1">
-                          <AlertTriangle size={13} />
-                          <span>Wrong Answer</span>
-                        </span>
-                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#333333] text-[#A1A1AA]">
-                          Python 3
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-[#858585]">Passed 2/4 test cases</div>
-                    </div>
-                    <span className="text-[#858585] text-[11px]">2 hours ago</span>
+                          {selectedSub?.id === sub.id && sub.code && (
+                            <div className="mt-3 pt-3 border-t border-[#3A3A3A] space-y-2">
+                              <div className="flex items-center justify-between text-[11px] text-[#A1A1AA]">
+                                <span>Submitted Code</span>
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setCode(sub.code);
+                                  }}
+                                  className="px-2 py-0.5 rounded bg-[#FFA116] text-black font-sans font-bold text-[10px] hover:bg-[#FFB03A]"
+                                >
+                                  Load into Editor
+                                </button>
+                              </div>
+                              <pre className="p-2.5 bg-[#1A1A1A] rounded text-[11px] text-[#EFF1F6] overflow-x-auto max-h-48 border border-[#333333]">
+                                {sub.code}
+                              </pre>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
-                </div>
+                )}
               </div>
             )}
           </div>
@@ -778,7 +839,7 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
               <select
                 value={language}
                 onChange={(e) => handleLanguageChange(e.target.value)}
-                className="py-1 px-2.5 bg-[#333333] border border-[#3C3C3C] rounded text-xs font-semibold text-white focus:outline-none focus:border-[#FFA116] cursor-pointer"
+                className="h-7 py-0 px-2.5 bg-[#2A2A2A] border border-[#3C3C3C] hover:border-[#4A4A4A] rounded-md text-xs font-semibold text-white focus:outline-none focus:border-[#FFA116] cursor-pointer"
               >
                 <option value="cpp">C++ (g++ 17)</option>
                 <option value="python">Python 3</option>
@@ -791,14 +852,14 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
             <div className="flex items-center gap-1.5 text-[#A1A1AA]">
               <button
                 onClick={handleCopyCode}
-                className="p-1.5 rounded hover:bg-[#333333] hover:text-white transition-colors"
+                className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-[#333333] hover:text-white transition-colors"
                 title="Copy code"
               >
                 {isCopied ? <Check size={14} className="text-[#00B8A3]" /> : <Copy size={14} />}
               </button>
               <button
                 onClick={handleResetCode}
-                className="p-1.5 rounded hover:bg-[#333333] hover:text-white transition-colors"
+                className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-[#333333] hover:text-white transition-colors"
                 title="Reset to starter code"
               >
                 <RotateCcw size={14} />
@@ -806,7 +867,7 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
               <select
                 value={fontSize}
                 onChange={(e) => setFontSize(Number(e.target.value))}
-                className="py-0.5 px-1.5 bg-[#333333] border border-[#3C3C3C] rounded text-[11px] text-white focus:outline-none"
+                className="h-7 py-0 px-2 bg-[#2A2A2A] border border-[#3C3C3C] rounded-md text-[11px] text-white focus:outline-none cursor-pointer"
                 title="Font size"
               >
                 <option value={12}>12px</option>
@@ -830,14 +891,14 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
           {/* BOTTOM DRAWER: Test Cases, Test Results, and AI Review */}
           <div className="h-56 bg-[#202020] border-t border-[#333333] flex flex-col shrink-0">
             {/* Drawer Tab Headers */}
-            <div className="h-8 bg-[#262626] border-b border-[#333333] px-3 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2">
+            <div className="h-9 bg-[#262626] border-b border-[#333333] px-3 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-1">
                 <button
                   onClick={() => setRightBottomTab('testcase')}
-                  className={`px-3 py-1 text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+                  className={`h-9 px-3 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 border-b-2 leading-none ${
                     rightBottomTab === 'testcase'
-                      ? 'text-white border-b-2 border-[#FFA116]'
-                      : 'text-[#858585] hover:text-[#A1A1AA]'
+                      ? 'text-white border-[#FFA116] bg-[#202020]'
+                      : 'border-transparent text-[#858585] hover:text-[#A1A1AA] hover:bg-[#252525]'
                   }`}
                 >
                   <Terminal size={12} />
@@ -846,10 +907,10 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
 
                 <button
                   onClick={() => setRightBottomTab('result')}
-                  className={`px-3 py-1 text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+                  className={`h-9 px-3 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 border-b-2 leading-none ${
                     rightBottomTab === 'result'
-                      ? 'text-white border-b-2 border-[#FFA116]'
-                      : 'text-[#858585] hover:text-[#A1A1AA]'
+                      ? 'text-white border-[#FFA116] bg-[#202020]'
+                      : 'border-transparent text-[#858585] hover:text-[#A1A1AA] hover:bg-[#252525]'
                   }`}
                 >
                   <Play size={12} className="text-[#00B8A3]" />
@@ -861,16 +922,16 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
 
                 <button
                   onClick={() => setRightBottomTab('review')}
-                  className={`px-3 py-1 text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+                  className={`h-9 px-3 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 border-b-2 leading-none ${
                     rightBottomTab === 'review'
-                      ? 'text-white border-b-2 border-[#00B8A3]'
-                      : 'text-[#858585] hover:text-[#A1A1AA]'
+                      ? 'text-white border-[#00B8A3] bg-[#202020]'
+                      : 'border-transparent text-[#858585] hover:text-[#A1A1AA] hover:bg-[#252525]'
                   }`}
                 >
                   <Cpu size={12} className="text-[#00B8A3]" />
                   <span>AI Review</span>
                   {aiReview && (
-                    <span className="text-[10px] px-1 rounded bg-[#00B8A3]/20 text-[#00B8A3] font-bold">New</span>
+                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#00B8A3]/20 text-[#00B8A3] font-mono font-bold leading-none">New</span>
                   )}
                 </button>
               </div>

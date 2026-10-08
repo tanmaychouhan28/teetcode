@@ -37,25 +37,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const userName = user?.full_name || 'Tanmay';
   const [problems, setProblems] = useState<ProblemListItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [analytics, setAnalytics] = useState<any>(null);
 
   useEffect(() => {
-    const loadProblems = async () => {
+    const loadData = async () => {
       setLoading(true);
-      const list = await api.getProblems();
+      const [list, stats] = await Promise.all([
+        api.getProblems(),
+        fetch('/api/analytics').then(r => r.json()).catch(() => null)
+      ]);
       setProblems(list);
+      setAnalytics(stats);
       setLoading(false);
     };
-    loadProblems();
+    loadData();
   }, []);
 
-  const solvedCount = problems.filter(p => p.is_solved).length;
+  // Real stats from backend
+  const summary = analytics?.summary || {};
+  const diff = analytics?.difficulty_distribution || {};
+  const solvedCount   = summary.problems_solved ?? 0;
+  const streak        = summary.current_streak ?? 0;
+  const accuracy      = summary.accuracy ?? 0;
+  const totalAttempts = summary.total_attempts ?? 0;
 
-  // Fake realistic 12-month LeetCode activity heatmap
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const activityDays = Array.from({ length: 48 }, (_, i) => {
-    const level = (i * 7 + 3) % 5;
-    return level;
-  });
+  const solvedEasy   = diff.easy?.solved   ?? 0;
+  const totalEasy    = diff.easy?.total    ?? 0;
+  const solvedMedium = diff.medium?.solved ?? 0;
+  const totalMedium  = diff.medium?.total  ?? 0;
+  const solvedHard   = diff.hard?.solved   ?? 0;
+  const totalHard    = diff.hard?.total    ?? 0;
+
+  // Real activity heatmap from velocity_history
+  const velocityWeeks: {week: string; solved: number; accuracy: number}[] = analytics?.velocity_history || [];
+  const activityDays = velocityWeeks.length > 0
+    ? velocityWeeks.map(w => Math.min(4, Math.floor(w.solved / 3)))
+    : Array.from({ length: 8 }, () => 0);
 
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6 bg-[#1A1A1A] text-[#EFF1F6]">
@@ -64,9 +81,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <span className="text-xs font-mono px-2 py-0.5 rounded bg-[#FFA116]/10 text-[#FFA116] border border-[#FFA116]/30 font-bold">
-              🔥 14 DAYS STREAK
+              🔥 {streak} DAY{streak === 1 ? '' : 'S'} STREAK
             </span>
-            <span className="text-xs text-[#858585] font-mono">Rank: #1,420 Global</span>
+            <span className="text-xs text-[#858585] font-mono">{totalAttempts} Total Attempts</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
             Welcome back, {userName}!
@@ -105,14 +122,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <Target size={15} className="text-[#FFA116]" />
                 <span>Solved Problems</span>
               </h3>
-              <span className="text-xs text-[#858585] font-mono">127 / 250 Total</span>
+              <span className="text-xs text-[#858585] font-mono">{solvedCount} / {totalEasy + totalMedium + totalHard} Total</span>
             </div>
 
             {/* Circular summary + Bars */}
             <div className="flex items-center gap-6">
               {/* Radial Circle Mock */}
               <div className="relative w-24 h-24 rounded-full bg-[#1A1A1A] border-4 border-[#333333] flex flex-col items-center justify-center shrink-0">
-                <span className="text-xl font-bold text-white font-mono">127</span>
+                <span className="text-xl font-bold text-white font-mono">{solvedCount}</span>
                 <span className="text-[10px] text-[#858585] uppercase">Solved</span>
               </div>
 
@@ -122,10 +139,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
                     <span className="text-[#00B8A3] font-medium">Easy</span>
-                    <span className="font-mono text-white">58 <span className="text-[#858585]">/ 80</span></span>
+                    <span className="font-mono text-white">{solvedEasy} <span className="text-[#858585]">/ {totalEasy}</span></span>
                   </div>
                   <div className="h-1.5 bg-[#1A1A1A] rounded-full overflow-hidden">
-                    <div className="bg-[#00B8A3] h-full rounded-full w-[72%]"></div>
+                    <div className="bg-[#00B8A3] h-full rounded-full" style={{ width: `${totalEasy ? (solvedEasy/totalEasy*100) : 0}%` }}></div>
                   </div>
                 </div>
 
@@ -133,10 +150,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
                     <span className="text-[#FFA116] font-medium">Medium</span>
-                    <span className="font-mono text-white">54 <span className="text-[#858585]">/ 120</span></span>
+                    <span className="font-mono text-white">{solvedMedium} <span className="text-[#858585]">/ {totalMedium}</span></span>
                   </div>
                   <div className="h-1.5 bg-[#1A1A1A] rounded-full overflow-hidden">
-                    <div className="bg-[#FFA116] h-full rounded-full w-[45%]"></div>
+                    <div className="bg-[#FFA116] h-full rounded-full" style={{ width: `${totalMedium ? (solvedMedium/totalMedium*100) : 0}%` }}></div>
                   </div>
                 </div>
 
@@ -144,10 +161,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
                     <span className="text-[#FF375F] font-medium">Hard</span>
-                    <span className="font-mono text-white">15 <span className="text-[#858585]">/ 50</span></span>
+                    <span className="font-mono text-white">{solvedHard} <span className="text-[#858585]">/ {totalHard}</span></span>
                   </div>
                   <div className="h-1.5 bg-[#1A1A1A] rounded-full overflow-hidden">
-                    <div className="bg-[#FF375F] h-full rounded-full w-[30%]"></div>
+                    <div className="bg-[#FF375F] h-full rounded-full" style={{ width: `${totalHard ? (solvedHard/totalHard*100) : 0}%` }}></div>
                   </div>
                 </div>
               </div>
@@ -157,15 +174,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="pt-3 border-t border-[#333333] grid grid-cols-3 gap-2 text-center text-xs">
               <div className="p-2 rounded bg-[#1A1A1A] border border-[#2C2C2C]">
                 <div className="text-[10px] text-[#858585]">Streak</div>
-                <div className="font-bold text-[#FFA116] mt-0.5">14 Days</div>
+                <div className="font-bold text-[#FFA116] mt-0.5">{streak} Days</div>
               </div>
               <div className="p-2 rounded bg-[#1A1A1A] border border-[#2C2C2C]">
                 <div className="text-[10px] text-[#858585]">Accuracy</div>
-                <div className="font-bold text-[#00B8A3] mt-0.5">74.2%</div>
+                <div className="font-bold text-[#00B8A3] mt-0.5">{accuracy}%</div>
               </div>
               <div className="p-2 rounded bg-[#1A1A1A] border border-[#2C2C2C]">
-                <div className="text-[10px] text-[#858585]">Socratic</div>
-                <div className="font-bold text-white mt-0.5">Level 4</div>
+                <div className="text-[10px] text-[#858585]">Attempts</div>
+                <div className="font-bold text-white mt-0.5">{totalAttempts}</div>
               </div>
             </div>
           </div>
@@ -175,7 +192,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-white flex items-center gap-1.5">
                 <Calendar size={13} className="text-[#00B8A3]" />
-                <span>342 submissions in the past year</span>
+                <span>{totalAttempts} submissions tracked</span>
               </span>
               <span className="text-[11px] text-[#858585]">Active</span>
             </div>

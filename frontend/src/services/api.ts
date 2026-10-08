@@ -18,6 +18,10 @@ function getAuthHeader(): Record<string, string> {
   return token ? { 'Authorization': `Bearer ${token}` } : {};
 }
 
+function getGeminiKey(): string | undefined {
+  return localStorage.getItem('teetcode_gemini_key') || undefined;
+}
+
 // Fallback initial dataset in case backend is offline
 const FALLBACK_PROBLEMS: ProblemListItem[] = [
   {
@@ -85,33 +89,123 @@ const FALLBACK_PROBLEMS: ProblemListItem[] = [
     acceptance_rate: 39.8,
     is_solved: false,
     is_attempted: false
+  },
+  {
+    id: 7,
+    slug: 'contains-duplicate',
+    title: 'Contains Duplicate',
+    difficulty: 'Easy',
+    topics: ['Arrays', 'Hash Table'],
+    estimated_time: '10 min',
+    acceptance_rate: 61.2,
+    is_solved: false,
+    is_attempted: false
+  },
+  {
+    id: 8,
+    slug: 'valid-anagram',
+    title: 'Valid Anagram',
+    difficulty: 'Easy',
+    topics: ['Strings', 'Hash Table'],
+    estimated_time: '10 min',
+    acceptance_rate: 63.4,
+    is_solved: false,
+    is_attempted: false
+  },
+  {
+    id: 9,
+    slug: 'valid-palindrome',
+    title: 'Valid Palindrome',
+    difficulty: 'Easy',
+    topics: ['Two Pointers', 'Strings'],
+    estimated_time: '15 min',
+    acceptance_rate: 45.6,
+    is_solved: false,
+    is_attempted: false
+  },
+  {
+    id: 10,
+    slug: 'best-time-to-buy-and-sell-stock',
+    title: 'Best Time to Buy and Sell Stock',
+    difficulty: 'Easy',
+    topics: ['Arrays', 'Sliding Window'],
+    estimated_time: '15 min',
+    acceptance_rate: 54.3,
+    is_solved: false,
+    is_attempted: false
+  },
+  {
+    id: 11,
+    slug: 'climbing-stairs',
+    title: 'Climbing Stairs',
+    difficulty: 'Easy',
+    topics: ['Dynamic Programming'],
+    estimated_time: '10 min',
+    acceptance_rate: 52.8,
+    is_solved: false,
+    is_attempted: false
+  },
+  {
+    id: 12,
+    slug: 'binary-search',
+    title: 'Binary Search',
+    difficulty: 'Easy',
+    topics: ['Binary Search', 'Arrays'],
+    estimated_time: '15 min',
+    acceptance_rate: 57.1,
+    is_solved: false,
+    is_attempted: false
+  },
+  {
+    id: 13,
+    slug: 'house-robber',
+    title: 'House Robber',
+    difficulty: 'Medium',
+    topics: ['Dynamic Programming', 'Arrays'],
+    estimated_time: '20 min',
+    acceptance_rate: 51.5,
+    is_solved: false,
+    is_attempted: false
   }
 ];
 
 export const api = {
   // Auth
   async login(username_or_email: string, password: string): Promise<{ access_token: string; user: User }> {
-    try {
-      const res = await fetch(`${API_BASE_URL}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username_or_email, password }),
-      });
-      if (!res.ok) throw new Error('Login failed');
-      return await res.json();
-    } catch {
-      return {
-        access_token: 'mock-jwt-token-tanmay',
-        user: {
-          id: 1,
-          email: 'tanmay@example.com',
-          username: 'tanmay',
-          full_name: 'Tanmay',
-          streak: 14,
-          created_at: new Date().toISOString()
-        }
-      };
+    const res = await fetch(`${API_BASE_URL}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username_or_email, password }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Login failed' }));
+      throw new Error(err.detail || 'Invalid username/email or password');
     }
+    return await res.json();
+  },
+
+  async register(username: string, email: string, password: string, full_name?: string): Promise<{ access_token: string; user: User }> {
+    const res = await fetch(`${API_BASE_URL}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, email, password, full_name: full_name || username }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Registration failed' }));
+      throw new Error(err.detail || 'Could not create account');
+    }
+    return await res.json();
+  },
+
+  async demoLogin(): Promise<{ access_token: string; user: User }> {
+    const res = await fetch(`${API_BASE_URL}/auth/demo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (!res.ok) {
+      throw new Error('Demo login failed');
+    }
+    return await res.json();
   },
 
   async getMe(): Promise<User> {
@@ -126,7 +220,7 @@ export const api = {
         id: 1,
         email: 'tanmay@example.com',
         username: 'tanmay',
-        full_name: 'Tanmay',
+        full_name: 'Tanmay Chouhan',
         streak: 14,
         created_at: new Date().toISOString()
       };
@@ -163,36 +257,32 @@ export const api = {
     }
   },
 
-  async getProblem(slug_or_id: string): Promise<ProblemDetail> {
+  async getProblem(slug: string): Promise<ProblemDetail> {
     try {
-      const res = await fetch(`${API_BASE_URL}/problems/${slug_or_id}`);
-      if (!res.ok) throw new Error('Failed to fetch problem detail');
+      const res = await fetch(`${API_BASE_URL}/problems/${slug}`, {
+        headers: { ...getAuthHeader() }
+      });
+      if (!res.ok) throw new Error('Problem not found');
       return await res.json();
     } catch {
-      // Default fallback problem: Number of Islands
       return {
         id: 1,
         slug: 'number-of-islands',
         title: 'Number of Islands',
         difficulty: 'Medium',
-        topics: ['Graphs', 'BFS', 'DFS', 'Matrix'],
-        description: "Given an `m x n` 2D binary grid `grid` which represents a map of `'1'`s (land) and `'0'`s (water), return the number of islands.\n\nAn island is surrounded by water and is formed by connecting adjacent lands horizontally or vertically. You may assume all four edges of the grid are all surrounded by water.",
+        topics: ['Graphs', 'BFS', 'DFS'],
+        description: 'Given an `m x n` 2D binary grid `grid` which represents a map of `1`s (land) and `0`s (water), return the number of islands.\n\nAn island is surrounded by water and is formed by connecting adjacent lands horizontally or vertically. You may assume all four edges of the grid are all surrounded by water.',
         constraints: [
           'm == grid.length',
           'n == grid[i].length',
           '1 <= m, n <= 300',
-          "grid[i][j] is '0' or '1'."
+          'grid[i][j] is 0 or 1.'
         ],
         examples: [
           {
             input: 'grid = [\n  ["1","1","1","1","0"],\n  ["1","1","0","1","0"],\n  ["1","1","0","0","0"],\n  ["0","0","0","0","0"]\n]',
             output: '1',
             explanation: 'All land cells are connected horizontally or vertically into a single island.'
-          },
-          {
-            input: 'grid = [\n  ["1","1","0","0","0"],\n  ["1","1","0","0","0"],\n  ["0","0","1","0","0"],\n  ["0","0","0","1","1"]\n]',
-            output: '3',
-            explanation: 'There are 3 disconnected clusters of land.'
           }
         ],
         starter_code: {
@@ -204,39 +294,12 @@ export const api = {
         test_cases: [
           {
             input: '[[["1","1","1","1","0"],["1","1","0","1","0"],["1","1","0","0","0"],["0","0","0","0","0"]]]',
-            expected_output: '1'
-          },
-          {
-            input: '[[["1","1","0","0","0"],["1","1","0","0","0"],["0","0","1","0","0"],["0","0","0","1","1"]]]',
-            expected_output: '3'
+            expected_output: '1',
+            is_hidden: false
           }
         ],
         hints: [
-          {
-            level: 1,
-            title: 'Conceptual Direction',
-            content: "Think of the 2D grid as an unweighted undirected graph where each cell is a vertex and edges connect adjacent land cells ('1'). What graph property corresponds to an island?"
-          },
-          {
-            level: 2,
-            title: 'Algorithm Direction',
-            content: "Use BFS or DFS. Iterate through every cell (r, c). When you encounter a '1', increment your island counter and immediately trigger a traversal to 'sink' or mark all connected land cells as visited."
-          },
-          {
-            level: 3,
-            title: 'Pseudo-code',
-            content: "def numIslands(grid):\n  count = 0\n  for r in range(rows):\n    for c in range(cols):\n      if grid[r][c] == '1':\n        count += 1\n        dfs(r, c) # marks visited\n  return count"
-          },
-          {
-            level: 4,
-            title: 'Detailed Explanation',
-            content: "In your DFS/BFS helper, always check four bounds: 0 <= r < rows, 0 <= c < cols, and grid[r][c] == '1'. Mutate grid[r][c] = '0' to prevent revisiting without needing O(m*n) extra visited space."
-          },
-          {
-            level: 5,
-            title: 'Complete Solution',
-            content: "class Solution:\n    def numIslands(self, grid: list[list[str]]) -> int:\n        if not grid: return 0\n        rows, cols = len(grid), len(grid[0])\n        count = 0\n        \n        def dfs(r, c):\n            if r < 0 or r >= rows or c < 0 or c >= cols or grid[r][c] != '1':\n                return\n            grid[r][c] = '0'\n            for dr, dc in [(1,0), (-1,0), (0,1), (0,-1)]:\n                dfs(r + dr, c + dc)\n                \n        for r in range(rows):\n            for c in range(cols):\n                if grid[r][c] == '1':\n                    count += 1\n                    dfs(r, c)\n        return count"
-          }
+          { level: 1, title: 'Approach', content: 'Use Breadth-First Search (BFS) or Depth-First Search (DFS) to explore contiguous land components.' }
         ],
         optimal_time_complexity: 'O(m * n)',
         optimal_space_complexity: 'O(m * n)',
@@ -302,20 +365,32 @@ export const api = {
             edge_cases: 'N/A',
             code_structure: 'N/A'
           },
-          overall_summary: 'Backend offline — no review available.',
-          recommendations: []
+          overall_summary: 'Connection error.',
+          recommendations: ['Ensure FastAPI server is active.']
         }
       };
     }
   },
 
+  async getSubmissions(problemId: number): Promise<any[]> {
+    try {
+      const res = await fetch(`${API_BASE_URL}/code/submissions/${problemId}`, {
+        headers: { ...getAuthHeader() }
+      });
+      if (!res.ok) return [];
+      return await res.json();
+    } catch {
+      return [];
+    }
+  },
+
   // AI Coach
   async chatWithCoach(
-    problemId: number, 
-    messages: { role: 'user' | 'assistant'; content: string }[], 
-    code?: string, 
-    actionType: string = 'chat',
-    hintLevel: number = 1,
+    problemId: number,
+    messages: { role: string; content: string }[],
+    code?: string,
+    actionType?: string,
+    hintLevel?: number,
     socraticMode: boolean = true
   ): Promise<AICoachResponse> {
     try {
@@ -328,7 +403,8 @@ export const api = {
           code,
           action_type: actionType,
           hint_level: hintLevel,
-          socratic_mode: socraticMode
+          socratic_mode: socraticMode,
+          api_key: getGeminiKey()
         }),
       });
       if (!res.ok) throw new Error('Coach chat error');
@@ -338,7 +414,7 @@ export const api = {
         reply: "Before writing code, what data structure do you think could help solve this problem?",
         suggested_questions: [
           "I think a Queue with BFS",
-          "I think a DFS recursion",
+          "I think a Hash Map",
           "Give me a small hint"
         ]
       };
@@ -381,7 +457,7 @@ export const api = {
             accuracy: 40,
             confidence: 'Low',
             weak_areas: ['BFS', 'DFS', 'Cycle Detection'],
-            recommended_next: ['BFS Traversal', 'DFS Traversal', 'Cycle Detection', 'Number of Islands'],
+            recommended_next: ['Number of Islands'],
             order: 11,
             status: 'current'
           }
@@ -503,7 +579,13 @@ export const api = {
     const res = await fetch(`${API_BASE_URL}/mock-interview/step`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
-      body: JSON.stringify({ interview_id: interviewId, step, user_input: userInput, code }),
+      body: JSON.stringify({
+        interview_id: interviewId,
+        step,
+        user_input: userInput,
+        code,
+        api_key: getGeminiKey()
+      }),
     });
     return await res.json();
   }

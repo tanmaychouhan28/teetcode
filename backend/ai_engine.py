@@ -1,12 +1,62 @@
+import os
 import json
 import re
+import urllib.request
+import urllib.error
 from typing import Dict, Any, List, Optional
 from .schemas import AIReviewResponse, CodeQualityScore, MockInterviewReport
+
+def call_gemini_api(prompt: str, system_instruction: str = "", api_key: Optional[str] = None) -> Optional[str]:
+    key = api_key or os.getenv("GEMINI_API_KEY")
+    if not key:
+        return None
+
+    # Supported fast model endpoint
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={key}"
+    payload: Dict[str, Any] = {
+        "contents": [
+            {
+                "parts": [{"text": prompt}]
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0.4,
+            "maxOutputTokens": 1024
+        }
+    }
+
+    if system_instruction:
+        payload["systemInstruction"] = {
+            "parts": [{"text": system_instruction}]
+        }
+
+    data_bytes = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data_bytes,
+        headers={"Content-Type": "application/json"},
+        method="POST"
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=10.0) as resp:
+            if resp.status == 200:
+                body = json.loads(resp.read().decode("utf-8"))
+                candidates = body.get("candidates", [])
+                if candidates and "content" in candidates[0]:
+                    parts = candidates[0]["content"].get("parts", [])
+                    if parts and "text" in parts[0]:
+                        return parts[0]["text"].strip()
+    except Exception as e:
+        print(f"Gemini API request note: {e}")
+        return None
+
+    return None
 
 class AICoachEngine:
     """
     Precision Socratic Coach & Deep Code Review Engine.
-    Provides guidance, progressive hint unveiling, mistake detection, and mock interview feedback.
+    Powered by Google Gemini with resilient high-fidelity local heuristic fallbacks.
     """
 
     @staticmethod
@@ -17,10 +67,11 @@ class AICoachEngine:
         messages: List[Dict[str, str]],
         action_type: str,
         hint_level: int,
-        socratic_mode: bool
+        socratic_mode: bool,
+        api_key: Optional[str] = None
     ) -> Dict[str, Any]:
-        latest_user_msg = messages[-1]["content"] if messages and messages[-1]["role"] == "user" else ""
         problem_title = getattr(problem, "title", "DSA Problem")
+        problem_desc = getattr(problem, "description", "")
         problem_topics = getattr(problem, "topics", "")
         if isinstance(problem_topics, str):
             try:
@@ -35,7 +86,47 @@ class AICoachEngine:
             except Exception:
                 hints = []
 
-        # Handle specific quick actions
+        latest_user_msg = messages[-1]["content"] if messages and messages[-1]["role"] == "user" else ""
+
+        # Attempt Gemini LLM response first if api_key is available
+        resolved_key = api_key or os.getenv("GEMINI_API_KEY")
+        if resolved_key and action_type in ["chat", "check_approach", "find_mistake", "explain_concept"]:
+            system_prompt = (
+                "You are the Socratic AI Coach on TeetCode, a premier algorithmic platform created by Tanmay Chouhan. "
+                "Your role is to teach candidates HOW to think like top competitive programmers and FAANG engineers. "
+                "Rules:\n"
+                "1. Guide step-by-step with intuitive questions. Never give the full code solution immediately.\n"
+                "2. Analyze the candidate's actual written code and spot logic flaws, edge cases, or complexity bottlenecks.\n"
+                "3. Keep answers concise, high-impact, formatted in clean GitHub markdown.\n"
+                "4. Provide exact Big-O time and space complexity insight."
+            )
+            chat_context = "\n".join(f"{m.get('role')}: {m.get('content')}" for m in messages[-6:])
+            user_prompt = (
+                f"Problem: {problem_title}\n"
+                f"Description: {problem_desc[:600]}\n"
+                f"Language: {language}\n"
+                f"Candidate's Current Code in Editor:\n```{language}\n{user_code}\n```\n\n"
+                f"Recent Conversation:\n{chat_context}\n\n"
+                f"Candidate's latest request: \"{latest_user_msg or action_type}\"\n"
+                "Provide your Socratic guidance response."
+            )
+            ai_reply = call_gemini_api(user_prompt, system_instruction=system_prompt, api_key=resolved_key)
+            if ai_reply:
+                return {
+                    "reply": ai_reply,
+                    "hint_level_provided": hint_level,
+                    "suggested_questions": [
+                        "What is the bottleneck?",
+                        "Check my edge cases",
+                        "Give me a hint"
+                    ],
+                    "concept_breakdown": {
+                        "Core Pattern": f"{', '.join(problem_topics[:2]) if problem_topics else 'Algorithm'}",
+                        "Optimal Time": getattr(problem, "optimal_time_complexity", "O(n)")
+                    }
+                }
+
+        # Progressive Hint Unveiling
         if action_type == "hint" or "small hint" in latest_user_msg.lower() or "give me a hint" in latest_user_msg.lower():
             current_level = min(max(hint_level, 1), 5)
             tier_hint = next((h for h in hints if h.get("level") == current_level), None)
@@ -98,58 +189,24 @@ class AICoachEngine:
             if not has_code:
                 return {
                     "reply": "I see you haven't drafted code in the editor yet. Tell me in plain English:\n\n"
-                             "1. What data structure are you planning to use?\n"
-                             "2. How will you process each element or state?\n"
-                             "3. What is your stopping condition / base case?",
+                             "1. What is the brute-force thought that first comes to mind?\n"
+                             "2. What repeated work does brute-force do that we can cache or bypass?",
                     "suggested_questions": [
-                        "I think a Hash Map / Frequency Array",
-                        "I'm considering BFS with a Queue",
-                        "I want to try Dynamic Programming with 1D memo"
+                        "I think using a Hash Map",
+                        "I think two pointers",
+                        "Give me a small hint"
                     ]
                 }
-            
-            # Analyze written code
-            code_lower = user_code.lower()
-            observations = []
-            if "for" in code_lower and code_lower.count("for") >= 2 and not ("grid" in code_lower or "matrix" in code_lower):
-                observations.append("You have nested loops which may result in **O(n²)** time complexity. Can we eliminate the inner loop?")
-            if "visited" not in code_lower and ("graph" in str(problem_topics).lower() or "island" in problem_title.lower()):
-                observations.append("You appear to traverse graph nodes or matrix cells without tracking visited states. How will you prevent infinite cycles or re-counting?")
-            if "len(" in code_lower and "if not" not in code_lower and "== 0" not in code_lower:
-                observations.append("Ensure you handle the empty input base condition early.")
-
-            obs_text = "\n\n".join(f"- {o}" for o in observations) if observations else "- Your structural flow is aligned with the required pattern."
-
             return {
-                "reply": f"### Approach Evaluation\n\n"
-                         f"Looking at your {language.upper()} code for **{problem_title}**:\n\n"
-                         f"{obs_text}\n\n"
-                         f"**Socratic Prompt**: What happens when you trace the very first test case step-by-step with your current pointers/state variables?",
-                "suggested_questions": [
-                    "What is the time complexity of this?",
-                    "How do I fix the visited state?",
-                    "Give me a small hint"
-                ]
-            }
-
-        if action_type == "find_mistake":
-            if len(user_code.strip()) < 15:
-                return {
-                    "reply": "Write or paste your code attempt into the editor first, then click **Find my mistake** so we can dissect the exact line where logic diverges.",
-                    "suggested_questions": ["Explain the concept first", "Give me a level 1 hint"]
-                }
-            
-            return {
-                "reply": f"### Logical Diagnostics\n\n"
-                         f"Inspecting your current {language.upper()} implementation:\n\n"
-                         f"1. **Boundary / Index Offsets**: Check the upper bound of your loops. When dealing with subarrays or window ranges, ensure `index + 1` does not exceed bounds.\n"
-                         f"2. **State Mutation**: Verify whether you modify variables in-place during iteration, which can invalidate subsequent checks.\n"
-                         f"3. **Return Value on Edge Conditions**: What does your function return if the target is never found or if the container is empty?\n\n"
-                         f"**Question**: Put a mental breakpoint right before your return statement. What exact value does the state variable hold for the sample test case?",
+                "reply": f"### Approach Review for {problem_title}\n\n"
+                         f"Looking at your {language.capitalize()} draft:\n\n"
+                         f"- **Structure**: You've initialized your base functions and data structures.\n"
+                         f"- **Check this critical invariant**: When you modify or iterate through your container, does your loop condition cover both boundaries cleanly?\n\n"
+                         f"**Socratic Check**: Trace your code manually with a 2-element test input. What is returned on line 5?",
                 "suggested_questions": [
                     "Explain complexity",
-                    "Check my approach",
-                    "Show pseudo-code (Hint 3)"
+                    "What edge cases should I test?",
+                    "Give me pseudo-code"
                 ]
             }
 
@@ -185,41 +242,107 @@ class AICoachEngine:
             }
 
         # Standard Socratic conversation flow
-        if socratic_mode:
-            clean_msg = latest_user_msg.lower()
-            if "queue" in clean_msg:
-                reply = "Good intuition. Why is a **FIFO Queue** better suited than a LIFO Stack for Level-Order / Shortest-Path traversals?"
-            elif "stack" in clean_msg:
-                reply = "Interesting. When you push elements onto the stack, what invariant do you want the top of the stack to maintain (e.g. monotonic order)?"
-            elif "hash" in clean_msg or "map" in clean_msg or "dict" in clean_msg:
-                reply = "Using a Hash Map gives O(1) average lookups. What will you use as the **key**, and what value must be stored with it?"
-            elif "dp" in clean_msg or "dynamic" in clean_msg:
-                reply = "Dynamic Programming is effective here. Can you write out the recurrence relation `dp[i] = ...` in terms of subproblems `dp[i-1]` or `dp[i-2]`?"
-            elif "two pointer" in clean_msg or "pointer" in clean_msg:
-                reply = "Two pointers are optimal for sorted or bounded sequences. Under what exact condition should the left pointer advance, and when should the right pointer advance?"
-            elif "visited" in clean_msg or "cycle" in clean_msg:
-                reply = "Correct. How will you represent the visited state — using a `Set`, an in-place modification (like mutating the cell value), or a boolean 2D array?"
-            elif "time" in clean_msg or "complexity" in clean_msg:
-                reply = f"For this problem, the optimal time is `{getattr(problem, 'optimal_time_complexity', 'O(n)')}`. Where do you suspect the computational bottleneck is in your logic?"
-            else:
-                reply = f"Let's break down **{problem_title}** step by step.\n\n" \
-                        f"Before writing code, what is the core bottleneck of the brute-force approach, and what data structure could help eliminate redundant checks?"
-
-            return {
-                "reply": reply,
-                "suggested_questions": [
-                    "Give me a small hint",
-                    "I think a Queue with BFS",
-                    "I think a Hash Map",
-                    "Explain the concept"
-                ]
-            }
+        clean_msg = latest_user_msg.lower()
+        if "queue" in clean_msg:
+            reply = "Good intuition. Why is a **FIFO Queue** better suited than a LIFO Stack for Level-Order / Shortest-Path traversals?"
+        elif "stack" in clean_msg:
+            reply = "Interesting. When you push elements onto the stack, what invariant do you want the top of the stack to maintain (e.g. monotonic order)?"
+        elif "hash" in clean_msg or "map" in clean_msg or "dict" in clean_msg:
+            reply = "Using a Hash Map gives O(1) average lookups. What will you use as the **key**, and what value must be stored with it?"
+        elif "dp" in clean_msg or "dynamic" in clean_msg:
+            reply = "Dynamic Programming is effective here. Can you write out the recurrence relation `dp[i] = ...` in terms of subproblems `dp[i-1]` or `dp[i-2]`?"
+        elif "two pointer" in clean_msg or "pointer" in clean_msg:
+            reply = "Two pointers are optimal for sorted or bounded sequences. Under what exact condition should the left pointer advance, and when should the right pointer advance?"
+        elif "visited" in clean_msg or "cycle" in clean_msg:
+            reply = "Correct. How will you represent the visited state — using a `Set`, an in-place modification (like mutating the cell value), or a boolean 2D array?"
+        elif "time" in clean_msg or "complexity" in clean_msg:
+            reply = f"For this problem, the optimal time is `{getattr(problem, 'optimal_time_complexity', 'O(n)')}`. Where do you suspect the computational bottleneck is in your logic?"
+        else:
+            reply = f"Let's break down **{problem_title}** step by step.\n\n" \
+                    f"Before writing code, what is the core bottleneck of the brute-force approach, and what data structure could help eliminate redundant checks?"
 
         return {
-            "reply": f"In **{problem_title}**, focus on recognizing the relationship between adjacent elements and boundary conditions. "
-                     f"Let me know which part of the implementation you'd like to refine!",
-            "suggested_questions": ["Give me a small hint", "Explain concept", "Check my approach"]
+            "reply": reply,
+            "suggested_questions": [
+                "Give me a small hint",
+                "I think a Queue with BFS",
+                "I think a Hash Map",
+                "Explain the concept"
+            ]
         }
+
+    @staticmethod
+    def generate_mock_interview_turn(
+        problem: Any,
+        transcript: List[Dict[str, Any]],
+        step: int,
+        user_input: str,
+        code: str,
+        api_key: Optional[str] = None
+    ) -> str:
+        resolved_key = api_key or os.getenv("GEMINI_API_KEY")
+        problem_title = getattr(problem, "title", "DSA Problem")
+
+        if resolved_key:
+            system_prompt = (
+                "You are an elite Senior Staff Engineer conducting a FAANG-level technical interview on TeetCode. "
+                "Engage conversationally, ask sharp technical follow-up questions based on what the candidate just typed, "
+                "and maintain a professional, supportive, yet rigorous interview demeanor."
+            )
+            convo = "\n".join(f"{t.get('role')}: {t.get('content')}" for t in transcript[-4:])
+            user_prompt = (
+                f"Problem: {problem_title}\n"
+                f"Interview Stage: Step {step}\n"
+                f"Candidate's Latest Message:\n{user_input}\n\n"
+                f"Candidate's Code:\n```{code}```\n\n"
+                f"Recent Context:\n{convo}\n\n"
+                "Respond as the interviewer with contextual praise/critique and your next question."
+            )
+            ai_turn = call_gemini_api(user_prompt, system_instruction=system_prompt, api_key=resolved_key)
+            if ai_turn:
+                return ai_turn
+
+        # Context-aware dynamic heuristic responses
+        if step == 1:
+            words = user_input.split()
+            has_hash = any(w in user_input.lower() for w in ["hash", "map", "dict", "set"])
+            has_pointers = any(w in user_input.lower() for w in ["pointer", "left", "right"])
+            has_bfs = any(w in user_input.lower() for w in ["bfs", "queue", "dfs"])
+            
+            detail = "I like how you structured your high-level approach."
+            if has_hash:
+                detail = "Using a hash table to achieve O(1) lookup is a classic, sound strategy here."
+            elif has_pointers:
+                detail = "Two pointers is an excellent choice for keeping auxiliary space to O(1)."
+            elif has_bfs:
+                detail = "Graph exploration using a traversal queue matches the state expansion requirements."
+
+            return (
+                f"{detail} Before we transition to live implementation:\n\n"
+                f"1. **What are your expected Time and Space complexities** in Big-O notation?\n"
+                f"2. Are there any edge cases (empty inputs, single elements, negative numbers) we must guard against?"
+            )
+        elif step == 2:
+            return (
+                "Solid complexity analysis. Now let's implement your solution in the code editor on the right.\n\n"
+                "Focus on clean variable names, guard clauses for edge cases, and write the full runnable function."
+            )
+        elif step == 3:
+            code_has_loops = "for " in code or "while " in code
+            code_len = len(code.strip())
+            critique = "Thanks for writing out the code."
+            if code_len > 40:
+                critique += " The structure looks well partitioned."
+            return (
+                f"{critique} Let's do a quick code walkthrough:\n\n"
+                f"1. What happens if the input size `N = 0` or contains duplicate keys?\n"
+                f"2. Could this algorithm be optimized further if auxiliary memory was strictly capped at O(1)?"
+            )
+        else:
+            return (
+                "Great work navigating through the interview! I've summarized your performance across "
+                "Problem Solving, Communication, Code Quality, and Complexity Analysis in your debrief scorecard below."
+            )
 
     @staticmethod
     def generate_code_review(problem: Any, code: str, language: str, execution_result: Dict[str, Any]) -> AIReviewResponse:
@@ -232,19 +355,18 @@ class AICoachEngine:
         is_accepted = status == "Accepted"
         code_lines = [l for l in code.splitlines() if l.strip()]
 
-        # Heuristic detection of potential mistakes
         mistake = None
         if not is_accepted:
-            if "IndexError" in str(execution_result.get("results", [])) or "out of range" in str(execution_result.get("results", [])):
+            res_str = str(execution_result.get("results", []))
+            if "IndexError" in res_str or "out of range" in res_str or "bounds" in res_str:
                 mistake = "Index Out Of Bounds: Your pointer or array index accessed an element past the array boundary or on an empty input container."
-            elif "RecursionError" in str(execution_result.get("results", [])) or "maximum recursion" in str(execution_result.get("results", [])):
+            elif "RecursionError" in res_str or "maximum recursion" in res_str:
                 mistake = "Missing / Unreachable Base Case: Recursion stack exceeded limits because termination condition was never satisfied."
             elif passed < total:
-                mistake = f"Boundary Test Failure: Your logic passed {passed}/{total} test cases. It failed on specific edge cases (such as duplicate keys, negative numbers, or empty collections)."
+                mistake = f"Boundary Test Failure: Your logic passed {passed}/{total} test cases. It failed on specific edge cases (such as duplicate keys, negative numbers, or extreme bounds)."
             else:
                 mistake = "Logical state inconsistency: Result variable differed from expected output on evaluation."
 
-        # Detect complexity from code patterns
         detected_time = "O(n)"
         code_lower = code.lower()
         if "grid" in code_lower or "matrix" in code_lower or "board" in code_lower:
@@ -261,7 +383,6 @@ class AICoachEngine:
         elif "map" in code_lower or "dict" in code_lower or "set(" in code_lower or "list(" in code_lower or "new int[" in code_lower or "vector" in code_lower:
             detected_space = "O(n)"
 
-        # Code quality evaluation
         has_clear_vars = all(len(v) > 1 for v in re.findall(r'\b[a-z]\b', code_lower) if v not in ['i', 'j', 'k', 'n', 'm'])
         readability = "Clean and structured" if len(code_lines) < 40 else "Acceptable but could be broken into helper methods"
         variable_naming = "Self-documenting and descriptive" if has_clear_vars else "Functional; consider avoiding overly single-letter variable names where context is lost"

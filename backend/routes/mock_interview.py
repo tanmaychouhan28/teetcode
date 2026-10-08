@@ -82,28 +82,15 @@ def interview_step(req: MockInterviewStepRequest, db: Session = Depends(get_db))
     })
 
     next_step = req.step + 1
-    assistant_reply = ""
-
-    if req.step == 1:
-        # User just explained approach -> Prompt for Complexity & Trade-offs
-        assistant_reply = (
-            "Good breakdown of the high-level strategy. "
-            "Before we dive into implementation: **What are the expected Time and Space complexities** of this proposed algorithm? "
-            "Are there any specific trade-offs or alternate approaches you considered?"
-        )
-    elif req.step == 2:
-        # User discussed complexity -> Prompt for Live Code
-        assistant_reply = (
-            "Understood. The complexity analysis makes sense. "
-            "Now let's jump into the editor on the right: **Implement the complete solution in your chosen language.** "
-            "Focus on clean code, edge cases (e.g. empty inputs, single element), and idiomatic syntax."
-        )
-    elif req.step == 3:
-        # User submitted code -> Follow-up & Edge cases
-        assistant_reply = (
-            "Thanks for writing the code. Let's inspect potential edge cases:\n\n"
-            "1. What happens if the input size `N` is 0 or contains duplicate values?\n"
-            "2. How would you modify your solution if memory was strictly constrained to O(1) auxiliary space?"
+    if req.step < 4:
+        problem_stub = type("ProblemStub", (), problem_data)()
+        assistant_reply = AICoachEngine.generate_mock_interview_turn(
+            problem=problem_stub,
+            transcript=transcript,
+            step=req.step,
+            user_input=req.user_input,
+            code=req.code or "",
+            api_key=req.api_key
         )
     else:
         # Step 4: Final wrap up and generation of comprehensive interview report

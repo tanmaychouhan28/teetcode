@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, LogIn, UserPlus, CheckCircle2, Sparkles } from 'lucide-react';
+import { X, Sparkles, AlertCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { TeetCodeLogo } from './TeetCodeLogo';
 
@@ -9,31 +9,51 @@ interface AuthModalProps {
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
-  const { login, setDemoUser } = useAuth();
+  const { login, register, setDemoUser } = useAuth();
   const [isRegister, setIsRegister] = useState<boolean>(false);
   const [username, setUsername] = useState<string>('tanmay');
   const [password, setPassword] = useState<string>('password123');
   const [email, setEmail] = useState<string>('tanmay@example.com');
+  const [fullName, setFullName] = useState<string>('Tanmay Chouhan');
+  const [errorMsg, setErrorMsg] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg('');
     setLoading(true);
-    await login(username, password);
-    setLoading(false);
-    onClose();
+    try {
+      if (isRegister) {
+        await register(username, email, password, fullName);
+      } else {
+        await login(username, password);
+      }
+      onClose();
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Authentication error. Please check your inputs.');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleQuickDemo = () => {
-    setDemoUser();
-    onClose();
+  const handleQuickDemo = async () => {
+    setErrorMsg('');
+    setLoading(true);
+    try {
+      await setDemoUser();
+      onClose();
+    } catch {
+      setErrorMsg('Could not initialize demo profile.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs">
-      <div className="w-full max-w-md bg-[#222222] border border-[#333333] rounded-2xl p-6 space-y-6 shadow-2xl text-[#EFF1F6]">
+      <div className="w-full max-w-md bg-[#222222] border border-[#333333] rounded-2xl p-6 space-y-5 shadow-2xl text-[#EFF1F6]">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#333333] pb-3.5">
           <div className="flex items-center gap-2">
@@ -56,31 +76,50 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
           <button
             type="button"
             onClick={handleQuickDemo}
-            className="w-full py-2.5 rounded-lg bg-[#FFA116] text-black font-bold text-xs hover:bg-[#FFB03A] transition-colors shadow-sm"
+            disabled={loading}
+            className="w-full py-2.5 rounded-lg bg-[#FFA116] text-black font-bold text-xs hover:bg-[#FFB03A] transition-colors shadow-sm disabled:opacity-50"
           >
-            Continue as Tanmay (Demo)
+            {loading ? 'Initializing...' : 'Continue as Tanmay (Demo)'}
           </button>
         </div>
 
         <div className="flex items-center gap-3 text-xs text-[#858585]">
           <div className="flex-1 h-px bg-[#333333]"></div>
-          <span>or sign in with credentials</span>
+          <span>or {isRegister ? 'create account' : 'sign in with credentials'}</span>
           <div className="flex-1 h-px bg-[#333333]"></div>
         </div>
 
+        {errorMsg && (
+          <div className="p-3 bg-red-950/40 border border-red-500/40 rounded-lg text-red-300 text-xs flex items-center gap-2">
+            <AlertCircle size={14} className="shrink-0 text-red-400" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
         {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+        <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
           {isRegister && (
-            <div className="space-y-1">
-              <label className="text-[#A1A1AA] font-medium block">Email Address:</label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                className="w-full p-2.5 bg-[#1A1A1A] border border-[#3C3C3C] rounded-lg text-white focus:outline-none focus:border-[#FFA116]"
-              />
-            </div>
+            <>
+              <div className="space-y-1">
+                <label className="text-[#A1A1AA] font-medium block">Full Name:</label>
+                <input
+                  type="text"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="w-full p-2.5 bg-[#1A1A1A] border border-[#3C3C3C] rounded-lg text-white focus:outline-none focus:border-[#FFA116]"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[#A1A1AA] font-medium block">Email Address:</label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  className="w-full p-2.5 bg-[#1A1A1A] border border-[#3C3C3C] rounded-lg text-white focus:outline-none focus:border-[#FFA116]"
+                />
+              </div>
+            </>
           )}
 
           <div className="space-y-1">
@@ -108,7 +147,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-2.5 bg-[#333333] border border-[#444444] rounded-lg text-white hover:bg-[#444444] hover:border-white font-bold transition-colors shadow-sm"
+            className="w-full py-2.5 bg-[#333333] border border-[#444444] rounded-lg text-white hover:bg-[#444444] hover:border-white font-bold transition-colors shadow-sm disabled:opacity-50"
           >
             {loading ? 'Authenticating...' : isRegister ? 'Create TeetCode Account' : 'Sign In'}
           </button>
@@ -116,7 +155,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
           <div className="text-center pt-2">
             <button
               type="button"
-              onClick={() => setIsRegister(!isRegister)}
+              onClick={() => {
+                setIsRegister(!isRegister);
+                setErrorMsg('');
+              }}
               className="text-[11px] text-[#A1A1AA] hover:text-[#FFA116] underline"
             >
               {isRegister ? 'Already have an account? Sign In' : "Don't have an account? Register on TeetCode"}

@@ -10,15 +10,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   socraticMode,
   onToggleSocratic
 }) => {
-  const [tabSize, setTabSize] = useState<number>(4);
-  const [fontSize, setFontSize] = useState<number>(13);
-  const [keybinding, setKeybinding] = useState<string>('standard');
-  const [coachingStyle, setCoachingStyle] = useState<string>('socratic_strict');
-  const [dailyTarget, setDailyTarget] = useState<number>(3);
-  const [apiKey, setApiKey] = useState<string>('');
+  const [tabSize, setTabSize] = useState<number>(() => Number(localStorage.getItem('teetcode_tab_size')) || 4);
+  const [fontSize, setFontSize] = useState<number>(() => Number(localStorage.getItem('teetcode_font_size')) || 13);
+  const [keybinding, setKeybinding] = useState<string>(() => localStorage.getItem('teetcode_keybinding') || 'standard');
+  const [coachingStyle, setCoachingStyle] = useState<string>(() => localStorage.getItem('teetcode_coaching_style') || 'socratic_strict');
+  const [dailyTarget, setDailyTarget] = useState<number>(() => Number(localStorage.getItem('teetcode_daily_target')) || 3);
+  const [apiKey, setApiKey] = useState<string>(() => localStorage.getItem('teetcode_gemini_key') || '');
   const [saved, setSaved] = useState<boolean>(false);
 
   const handleSave = () => {
+    localStorage.setItem('teetcode_gemini_key', apiKey.trim());
+    localStorage.setItem('teetcode_tab_size', String(tabSize));
+    localStorage.setItem('teetcode_font_size', String(fontSize));
+    localStorage.setItem('teetcode_keybinding', keybinding);
+    localStorage.setItem('teetcode_coaching_style', coachingStyle);
+    localStorage.setItem('teetcode_daily_target', String(dailyTarget));
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
   };
