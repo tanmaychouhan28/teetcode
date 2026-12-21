@@ -15,6 +15,7 @@
 
 <br/>
 
+[![Live Website](https://img.shields.io/badge/Live%20Website-teetcode--web.onrender.com-2CBB5D?style=for-the-badge&logo=render&logoColor=white)](https://teetcode-web.onrender.com)
 [![Curated by Tanmay Chouhan](https://img.shields.io/badge/Curated%20by-Tanmay%20Chouhan-FFA116?style=for-the-badge&logo=github&logoColor=black)](https://github.com/tanmaychouhan28)
 [![Problems](https://img.shields.io/badge/Problems-140%2B%20Verified-00B8A3?style=for-the-badge)](#company-tracks)
 [![Languages](https://img.shields.io/badge/Languages-Python%203%20%7C%20C%2B%2B%20%7C%20Java-2CBB5D?style=for-the-badge)](#-platform-highlights)
@@ -23,6 +24,7 @@
 
 <br/>
 
+[🔗 Links](#-links) •
 [✨ Curator's Note](#-curators-note--personal-perspective-by-tanmay-chouhan) •
 [🚀 Highlights](#-platform-highlights) •
 [🏢 Company Tracks](#-company-tracks) •
@@ -32,6 +34,16 @@
 ---
 
 </div>
+
+## 🔗 Links
+
+| Resource | URL |
+| :--- | :--- |
+| 🌐 **Live Website** | https://teetcode-web.onrender.com |
+| ⚡ **Backend API Health** | https://teetcode.onrender.com/api/health |
+| 📦 **GitHub Repository** | https://github.com/tanmaychouhan28/teetcode |
+
+---
 
 ## ✨ Curator's Note — Personal Perspective by Tanmay Chouhan
 
