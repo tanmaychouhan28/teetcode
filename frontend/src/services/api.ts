@@ -7,7 +7,8 @@ import {
   User
 } from '../types';
 
-const API_BASE_URL = '/api';
+const rawApiBase = import.meta.env.VITE_API_URL as string | undefined;
+const API_BASE_URL = rawApiBase ? `${rawApiBase.replace(/\/$/, '')}/api` : '/api';
 
 function getAuthHeader(): Record<string, string> {
   const token = localStorage.getItem('teetcode_token') || localStorage.getItem('dsa_coach_token');
