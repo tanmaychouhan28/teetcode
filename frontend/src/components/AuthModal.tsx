@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Sparkles, AlertCircle } from 'lucide-react';
+import { X, Sparkles, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { TeetCodeLogo } from './TeetCodeLogo';
 
@@ -11,10 +11,11 @@ interface AuthModalProps {
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
   const { login, register, setDemoUser } = useAuth();
   const [isRegister, setIsRegister] = useState<boolean>(false);
-  const [username, setUsername] = useState<string>('tanmay');
-  const [password, setPassword] = useState<string>('password123');
-  const [email, setEmail] = useState<string>('tanmay@example.com');
-  const [fullName, setFullName] = useState<string>('Tanmay Chouhan');
+  const [username, setUsername] = useState<string>('');
+  const [password, setPassword] = useState<string>('');
+  const [email, setEmail] = useState<string>('');
+  const [fullName, setFullName] = useState<string>('');
+  const [showPassword, setShowPassword] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
 
@@ -26,9 +27,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     setLoading(true);
     try {
       if (isRegister) {
-        await register(username, email, password, fullName);
+        await register(username.trim(), email.trim(), password, fullName.trim() || username.trim());
       } else {
-        await login(username, password);
+        await login(username.trim(), password);
       }
       onClose();
     } catch (err: any) {
@@ -71,15 +72,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
             <span>Instant Demo Profile</span>
           </div>
           <p className="text-[11px] text-[#A1A1AA] leading-relaxed">
-            Instantly log in to Tanmay's developer profile with 127 solved problems, 14-day streak, and telemetry history.
+            Log in instantly with ID <code className="text-white">tanmay</code> to save your solved problems, submissions, and notes.
           </p>
           <button
             type="button"
             onClick={handleQuickDemo}
             disabled={loading}
-            className="w-full py-2.5 rounded-lg bg-[#FFA116] text-black font-bold text-xs hover:bg-[#FFB03A] transition-colors shadow-sm disabled:opacity-50"
+            className="w-full py-2.5 rounded-lg bg-[#FFA116] text-black font-bold text-xs hover:bg-[#FFB03A] transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
           >
-            {loading ? 'Initializing...' : 'Continue as Tanmay (Demo)'}
+            {loading ? 'Initializing...' : 'Continue as tanmay'}
           </button>
         </div>
 
@@ -123,25 +124,45 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
           )}
 
           <div className="space-y-1">
-            <label className="text-[#A1A1AA] font-medium block">Username or Email:</label>
+            <label htmlFor="modal-username" className="text-[#A1A1AA] font-medium block">Username or Email:</label>
             <input
+              id="modal-username"
+              name="username"
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
+              autoComplete="username"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
               required
               className="w-full p-2.5 bg-[#1A1A1A] border border-[#3C3C3C] rounded-lg text-white focus:outline-none focus:border-[#FFA116]"
             />
           </div>
 
           <div className="space-y-1">
-            <label className="text-[#A1A1AA] font-medium block">Password:</label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              className="w-full p-2.5 bg-[#1A1A1A] border border-[#3C3C3C] rounded-lg text-white focus:outline-none focus:border-[#FFA116]"
-            />
+            <label htmlFor="modal-password" className="text-[#A1A1AA] font-medium block">Password:</label>
+            <div className="relative">
+              <input
+                id="modal-password"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete={isRegister ? 'new-password' : 'current-password'}
+                required
+                className="w-full p-2.5 pr-9 bg-[#1A1A1A] border border-[#3C3C3C] rounded-lg text-white focus:outline-none focus:border-[#FFA116]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-pressed={showPassword}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#858585] hover:text-white cursor-pointer"
+              >
+                {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+              </button>
+            </div>
           </div>
 
           <button

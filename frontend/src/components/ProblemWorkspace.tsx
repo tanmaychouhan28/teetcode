@@ -1,73 +1,56 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { CodeEditor } from './CodeEditor';
-import { 
-  Play, 
-  Send, 
-  RotateCcw, 
-  CheckCircle2, 
-  AlertTriangle, 
-  Sparkles, 
-  Clock, 
-  Cpu, 
-  ArrowRight, 
-  ChevronLeft, 
+import {
+  Play,
+  Send,
+  RotateCcw,
+  CheckCircle2,
+  AlertTriangle,
+  Clock,
+  ChevronLeft,
   ChevronRight,
   Terminal,
   FileCode,
   Layers,
   HelpCircle,
-  ShieldCheck,
   Check,
-  Flame,
   Code2,
-  ThumbsUp,
-  ThumbsDown,
-  Bookmark,
-  Share2,
-  Maximize2,
   Copy,
-  BotMessageSquare,
-  Shuffle,
   Tag
 } from 'lucide-react';
-import { ProblemDetail, CodeRunResponse, AIReviewResponse, AICoachMessage } from '../types';
+import { ProblemDetail, ProblemListItem, CodeRunResponse } from '../types';
 import { api } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { COMPANIES, CompanyFilter, CompanyName, getCompanyTheme } from '../utils/companyTheme';
 
 interface ProblemWorkspaceProps {
   slug: string;
-  socraticMode: boolean;
-  onNavigateToRoadmap?: () => void;
-  onSelectProblem?: (slug: string) => void;
+  onSelectProblem?: (slug: string, company?: CompanyName) => void;
+  onCompanyChange?: (company: CompanyFilter) => void;
 }
-
-const ALL_PROBLEMS_LIST = [
-  { slug: 'number-of-islands', id: 200, title: 'Number of Islands', diff: 'Medium', topic: 'Graphs' },
-  { slug: 'two-sum', id: 1, title: 'Two Sum', diff: 'Easy', topic: 'Arrays' },
-  { slug: 'lru-cache', id: 146, title: 'LRU Cache', diff: 'Medium', topic: 'Linked Lists' },
-  { slug: 'coin-change', id: 322, title: 'Coin Change', diff: 'Medium', topic: 'DP' },
-  { slug: 'valid-parentheses', id: 20, title: 'Valid Parentheses', diff: 'Easy', topic: 'Stack' },
-  { slug: 'binary-tree-maximum-path-sum', id: 124, title: 'Binary Tree Max Path Sum', diff: 'Hard', topic: 'Trees' },
-];
 
 export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
   slug,
-  socraticMode,
-  onNavigateToRoadmap,
-  onSelectProblem
+  onSelectProblem,
+  onCompanyChange
 }) => {
-  const [currentSlug, setCurrentSlug] = useState<string>(slug || 'number-of-islands');
+  const { refreshUser } = useAuth();
+  const [currentSlug, setCurrentSlug] = useState<string>(slug || 'remove-duplicates-from-sorted-array');
   const [problem, setProblem] = useState<ProblemDetail | null>(null);
+  const [problemCatalog, setProblemCatalog] = useState<ProblemListItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<boolean>(false);
 
   // Editor State
-  const [language, setLanguage] = useState<string>('cpp');
+  const [language, setLanguage] = useState<string>('python');
   const [code, setCode] = useState<string>('');
-  const [leftTab, setLeftTab] = useState<'description' | 'editorial' | 'ai-coach' | 'submissions'>('description');
-  const [rightBottomTab, setRightBottomTab] = useState<'testcase' | 'result' | 'review'>('testcase');
-  const [fontSize, setFontSize] = useState<number>(13);
+  const [leftTab, setLeftTab] = useState<'description' | 'editorial' | 'submissions'>('description');
+  const [rightBottomTab, setRightBottomTab] = useState<'testcase' | 'result'>('testcase');
+  const [fontSize, setFontSize] = useState<number>(() => Number(localStorage.getItem('teetcode_font_size')) || 13);
+  const [tabSize] = useState<number>(() => Number(localStorage.getItem('teetcode_tab_size')) || 4);
   const [isCopied, setIsCopied] = useState<boolean>(false);
 
-  // Timer State for Mock Practice
+  // Practice Timer
   const [timerSeconds, setTimerSeconds] = useState<number>(0);
   const [isTimerRunning, setIsTimerRunning] = useState<boolean>(false);
 
@@ -75,105 +58,85 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [runResult, setRunResult] = useState<CodeRunResponse | null>(null);
-  const [aiReview, setAiReview] = useState<AIReviewResponse | null>(null);
   const [activeTestCaseIndex, setActiveTestCaseIndex] = useState<number>(0);
   const [customTestCase, setCustomTestCase] = useState<string>('');
   const [isCustomMode, setIsCustomMode] = useState<boolean>(false);
-
-  // Social / Bookmark state
-  const [likes, setLikes] = useState<number>(2450);
-  const [isLiked, setIsLiked] = useState<boolean>(false);
-  const [isBookmarked, setIsBookmarked] = useState<boolean>(false);
-
-  // AI Coach Chat State
-  const [chatMessages, setChatMessages] = useState<AICoachMessage[]>([]);
-  const [userInputMessage, setUserInputMessage] = useState<string>('');
+  const [submissionsList, setSubmissionsList] = useState<any[]>([]);
+  const [selectedSub, setSelectedSub] = useState<any | null>(null);
   const [unlockedHintLevel, setUnlockedHintLevel] = useState<number>(0);
-  const [isCoachTyping, setIsCoachTyping] = useState<boolean>(false);
-  const chatScrollRef = useRef<HTMLDivElement>(null);
 
-  // Synchronize when slug prop changes
   useEffect(() => {
     if (slug) {
       setCurrentSlug(slug);
     }
   }, [slug]);
 
-  // Timer interval
   useEffect(() => {
-    let interval: any = null;
+    api.getProblems({ sort: 'section' }).then((list) => {
+      if (list && list.length > 0) {
+        setProblemCatalog(list);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    let interval: ReturnType<typeof setInterval> | null = null;
     if (isTimerRunning) {
       interval = setInterval(() => {
-        setTimerSeconds(prev => prev + 1);
+        setTimerSeconds((prev) => prev + 1);
       }, 1000);
     }
-    return () => clearInterval(interval);
+    return () => {
+      if (interval) clearInterval(interval);
+    };
   }, [isTimerRunning]);
 
-  // Fetch Problem Data
   useEffect(() => {
     const fetchDetail = async () => {
       setLoading(true);
+      setLoadError(false);
       const data = await api.getProblem(currentSlug);
+      if (!data) {
+        setProblem(null);
+        setLoadError(true);
+        setLoading(false);
+        return;
+      }
       setProblem(data);
-      const defaultCode = data.starter_code[language] || data.starter_code['cpp'] || data.starter_code['python'] || '';
+      if (onCompanyChange && COMPANIES.includes(data.company as CompanyName)) {
+        onCompanyChange(data.company as CompanyName);
+      }
+      const defaultCode = data.starter_code[language] || data.starter_code['python'] || '';
       setCode(defaultCode);
       setRunResult(null);
-      setAiReview(null);
       setUnlockedHintLevel(0);
+      setActiveTestCaseIndex(0);
+      setIsCustomMode(false);
       setRightBottomTab('testcase');
-
-      setChatMessages([
-        {
-          role: 'assistant',
-          content: `Hi! I'm your Socratic AI Coach on TeetCode for **${data.title}**.\n\n*Question to get started:* What is the time complexity bottleneck in a naive brute-force solution, and which invariant or data structure can optimize it?`
-        }
-      ]);
+      setSelectedSub(null);
       setLoading(false);
     };
     fetchDetail();
   }, [currentSlug]);
 
-  // Switch problem
-  const handleProblemChange = (newSlug: string) => {
-    setCurrentSlug(newSlug);
-    if (onSelectProblem) {
-      onSelectProblem(newSlug);
-    }
-  };
-
-  // Problem Catalog and Submissions
-  const [problemCatalog, setProblemCatalog] = useState<{ slug: string; id: number; title: string; diff: string; topic: string }[]>([]);
-  const [submissionsList, setSubmissionsList] = useState<any[]>([]);
-  const [selectedSub, setSelectedSub] = useState<any | null>(null);
-
-  useEffect(() => {
-    api.getProblems().then(list => {
-      if (list && list.length > 0) {
-        setProblemCatalog(list.map(p => ({
-          slug: p.slug,
-          id: p.id,
-          title: p.title,
-          diff: p.difficulty,
-          topic: p.topics[0] || 'Algorithm'
-        })));
-      }
-    }).catch(() => {});
-  }, []);
-
   useEffect(() => {
     if (leftTab === 'submissions' && problem) {
-      api.getSubmissions(problem.id).then(setSubmissionsList).catch(() => {});
+      api.getSubmissions(problem.id).then(setSubmissionsList);
     }
   }, [leftTab, problem]);
 
-  // Next / Previous Problem navigation (Dynamic across all problems)
-  const activeProblemList = problemCatalog.length > 0 ? problemCatalog : ALL_PROBLEMS_LIST;
-  const currentIndex = activeProblemList.findIndex(p => p.slug === currentSlug);
-  const prevProblem = currentIndex > 0 ? activeProblemList[currentIndex - 1] : null;
-  const nextProblem = currentIndex >= 0 && currentIndex < activeProblemList.length - 1 ? activeProblemList[currentIndex + 1] : null;
+  const handleProblemChange = (newSlug: string) => {
+    setCurrentSlug(newSlug);
+    if (onSelectProblem) {
+      const target = problemCatalog.find((p) => p.slug === newSlug);
+      onSelectProblem(newSlug, target?.company as CompanyName | undefined);
+    }
+  };
 
-  // Handle Language Change
+  const currentIndex = problemCatalog.findIndex((p) => p.slug === currentSlug);
+  const prevProblem = currentIndex > 0 ? problemCatalog[currentIndex - 1] : null;
+  const nextProblem = currentIndex >= 0 && currentIndex < problemCatalog.length - 1 ? problemCatalog[currentIndex + 1] : null;
+
   const handleLanguageChange = (newLang: string) => {
     setLanguage(newLang);
     if (problem && problem.starter_code[newLang]) {
@@ -181,21 +144,18 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
     }
   };
 
-  // Reset Code
   const handleResetCode = () => {
     if (problem && problem.starter_code[language]) {
       setCode(problem.starter_code[language]);
     }
   };
 
-  // Copy code
   const handleCopyCode = () => {
     navigator.clipboard.writeText(code);
     setIsCopied(true);
     setTimeout(() => setIsCopied(false), 2000);
   };
 
-  // Run Code
   const handleRunCode = async () => {
     if (!problem) return;
     setIsRunning(true);
@@ -205,78 +165,24 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
     setIsRunning(false);
   };
 
-  // Submit Code
   const handleSubmitCode = async () => {
     if (!problem) return;
     setIsSubmitting(true);
     setRightBottomTab('result');
     const res = await api.submitCode(problem.id, language, code);
     setRunResult(res.execution);
-    setAiReview(res.ai_review);
     setIsSubmitting(false);
-  };
-
-  // AI Coach Quick Actions
-  const handleCoachAction = async (actionType: string, level?: number) => {
-    if (!problem) return;
-    setIsCoachTyping(true);
-    setLeftTab('ai-coach');
-
-    const nextHintLevel = level || (actionType === 'hint' ? unlockedHintLevel + 1 : unlockedHintLevel);
-    if (actionType === 'hint' || level) {
-      setUnlockedHintLevel(nextHintLevel);
+    setLeftTab('submissions');
+    const updatedSubs = await api.getSubmissions(problem.id);
+    setSubmissionsList(updatedSubs);
+    if (updatedSubs.length > 0) {
+      const matched = res.submission_id
+        ? updatedSubs.find((s) => s.id === res.submission_id) || updatedSubs[0]
+        : updatedSubs[0];
+      setSelectedSub(matched);
     }
-
-    const res = await api.chatWithCoach(
-      problem.id,
-      chatMessages,
-      code,
-      actionType,
-      nextHintLevel,
-      socraticMode
-    );
-
-    setChatMessages((prev) => [
-      ...prev,
-      { role: 'assistant', content: res.reply }
-    ]);
-    setIsCoachTyping(false);
+    refreshUser();
   };
-
-  // Send User Message to AI Coach
-  const handleSendChatMessage = async () => {
-    if (!userInputMessage.trim() || !problem) return;
-    const userMsg = userInputMessage.trim();
-    setUserInputMessage('');
-
-    const newMessages: AICoachMessage[] = [
-      ...chatMessages,
-      { role: 'user', content: userMsg }
-    ];
-    setChatMessages(newMessages);
-    setIsCoachTyping(true);
-
-    const res = await api.chatWithCoach(
-      problem.id,
-      newMessages,
-      code,
-      'chat',
-      unlockedHintLevel,
-      socraticMode
-    );
-
-    setChatMessages((prev) => [
-      ...prev,
-      { role: 'assistant', content: res.reply }
-    ]);
-    setIsCoachTyping(false);
-  };
-
-  useEffect(() => {
-    if (chatScrollRef.current) {
-      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
-    }
-  }, [chatMessages, isCoachTyping]);
 
   const formatTimer = (secs: number) => {
     const mins = Math.floor(secs / 60);
@@ -284,42 +190,63 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
     return `${mins.toString().padStart(2, '0')}:${remaining.toString().padStart(2, '0')}`;
   };
 
-  if (loading || !problem) {
+  if (loading) {
     return (
-      <div className="h-[calc(100vh-3.25rem)] flex items-center justify-center bg-[#1A1A1A] font-mono text-xs text-[#A1A1AA]">
+      <div className="h-[calc(100vh-50px)] flex items-center justify-center bg-[#1A1A1A] font-mono text-xs text-[#A1A1AA]">
         <div className="flex items-center gap-3">
-          <div className="w-5 h-5 border-2 border-[#FFA116] border-t-transparent rounded-full animate-spin"></div>
-          <span>Loading TeetCode Workspace...</span>
+          <div className="w-5 h-5 border-2 border-[#FFA116] border-t-transparent rounded-full animate-spin" />
+          <span>Loading Workspace...</span>
         </div>
       </div>
     );
   }
 
-  const diffBadgeColor = 
+  if (loadError || !problem) {
+    return (
+      <div className="h-[calc(100vh-50px)] flex flex-col items-center justify-center bg-[#1A1A1A] font-mono text-xs text-[#A1A1AA] gap-3">
+        <p>Could not load problem "{currentSlug}". Ensure backend is running.</p>
+        {problemCatalog[0] && (
+          <button
+            onClick={() => handleProblemChange(problemCatalog[0].slug)}
+            className="px-4 py-2 rounded bg-[#FFA116] text-black font-bold"
+          >
+            Open 1. {problemCatalog[0].title}
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const diffBadgeColor =
     problem.difficulty === 'Easy' ? 'text-[#00B8A3] bg-[#00B8A3]/10 border-[#00B8A3]/30' :
     problem.difficulty === 'Medium' ? 'text-[#FFA116] bg-[#FFA116]/10 border-[#FFA116]/30' :
     'text-[#FF375F] bg-[#FF375F]/10 border-[#FF375F]/30';
 
-  const monacoLanguage = {
-    cpp: 'cpp',
-    python: 'python',
-    javascript: 'javascript',
-    java: 'java',
-  }[language] || 'cpp';
+  const visibleTestCases = problem.test_cases.filter((tc) => !tc.is_hidden);
+  const displayedTestCases = visibleTestCases.length > 0 ? visibleTestCases : problem.test_cases;
+  const activeTestCase = displayedTestCases[activeTestCaseIndex] || displayedTestCases[0];
 
-  const currentProbMeta = ALL_PROBLEMS_LIST.find(p => p.slug === currentSlug) || { id: problem.id, title: problem.title };
+  const seqNumberMap: Record<string, number> = {};
+  COMPANIES.forEach((comp) => {
+    problemCatalog
+      .filter((p) => p.company === comp)
+      .forEach((p, idx) => {
+        seqNumberMap[p.slug] = idx + 1;
+      });
+  });
+  const currentSeqNum = seqNumberMap[problem.slug] || problem.id;
+  const companyTheme = getCompanyTheme(problem.company);
 
   return (
-    <div className="h-[calc(100vh-50px)] flex flex-col bg-[#1A1A1A] text-[#EFF1F6] overflow-hidden select-none">
-      {/* TOP LEETCODE TOOLBAR */}
-      <div className="h-10 bg-[#262626] border-b border-[#333333] px-4 flex items-center justify-between shrink-0">
-        {/* Left: Problem Selector & Stepper */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+    <div className="min-h-[calc(100vh-48px)] lg:h-[calc(100vh-48px)] flex flex-col bg-[#1A1A1A] text-[#EFF1F6] lg:overflow-hidden select-none">
+      {/* TOP TOOLBAR */}
+      <div className="h-10 bg-[#262626] border-b border-[#333333] px-4 flex items-center justify-between shrink-0 gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
             onClick={() => prevProblem && handleProblemChange(prevProblem.slug)}
             disabled={!prevProblem}
-            className="w-7 h-7 inline-flex items-center justify-center rounded-md text-[#A1A1AA] hover:text-white hover:bg-[#333333] disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
-            title={prevProblem ? `Previous: ${prevProblem.title}` : 'First problem'}
+            className="w-7 h-7 inline-flex items-center justify-center rounded-md text-[#A1A1AA] hover:text-white hover:bg-[#333333] disabled:opacity-30 disabled:hover:bg-transparent transition-colors shrink-0"
+            title={prevProblem ? `Previous: ${seqNumberMap[prevProblem.slug]}. ${prevProblem.title}` : 'First problem'}
           >
             <ChevronLeft size={16} />
           </button>
@@ -327,38 +254,45 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
           <select
             value={currentSlug}
             onChange={(e) => handleProblemChange(e.target.value)}
-            className="h-7 py-0 px-2.5 bg-[#2A2A2A] border border-[#3C3C3C] hover:border-[#4A4A4A] rounded-md text-xs font-semibold text-white focus:outline-none focus:border-[#FFA116] cursor-pointer"
+            className={`h-7 py-0 px-2.5 max-w-[220px] sm:max-w-xs bg-[#2A2A2A] border border-[#3C3C3C] hover:border-[#4A4A4A] rounded-md text-xs font-semibold text-white focus:outline-none cursor-pointer truncate ${companyTheme.inputFocusBorderClass}`}
           >
-            {ALL_PROBLEMS_LIST.map((p) => (
-              <option key={p.slug} value={p.slug}>
-                {p.id}. {p.title} ({p.diff})
-              </option>
-            ))}
+            {COMPANIES.map((comp) => {
+              const opts = problemCatalog.filter((p) => p.company === comp);
+              if (opts.length === 0) return null;
+              return (
+                <optgroup key={comp} label={comp}>
+                  {opts.map((p, idx) => (
+                    <option key={p.slug} value={p.slug}>
+                      {idx + 1}. {p.title} ({p.difficulty})
+                    </option>
+                  ))}
+                </optgroup>
+              );
+            })}
           </select>
 
           <button
             onClick={() => nextProblem && handleProblemChange(nextProblem.slug)}
             disabled={!nextProblem}
-            className="w-7 h-7 inline-flex items-center justify-center rounded-md text-[#A1A1AA] hover:text-white hover:bg-[#333333] disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
-            title={nextProblem ? `Next: ${nextProblem.title}` : 'Last problem'}
+            className="w-7 h-7 inline-flex items-center justify-center rounded-md text-[#A1A1AA] hover:text-white hover:bg-[#333333] disabled:opacity-30 disabled:hover:bg-transparent transition-colors shrink-0"
+            title={nextProblem ? `Next: ${seqNumberMap[nextProblem.slug]}. ${nextProblem.title}` : 'Last problem'}
           >
             <ChevronRight size={16} />
           </button>
 
-          {/* Practice Timer */}
-          <div className="hidden sm:inline-flex h-7 items-center gap-1.5 ml-2 px-2.5 rounded-md bg-[#1E1E1E] border border-[#3C3C3C] text-xs font-mono text-[#A1A1AA] leading-none">
+          <div className="hidden md:inline-flex h-7 items-center gap-1.5 ml-2 px-2.5 rounded-md bg-[#1E1E1E] border border-[#3C3C3C] text-xs font-mono text-[#A1A1AA] leading-none">
             <Clock size={12} className="text-[#FFA116]" />
             <span>{formatTimer(timerSeconds)}</span>
             <button
               onClick={() => setIsTimerRunning(!isTimerRunning)}
-              className="text-[10px] text-[#00B8A3] hover:underline ml-1 font-bold"
+              className="text-[10px] text-[#00B8A3] hover:underline ml-1 font-bold cursor-pointer"
             >
               {isTimerRunning ? 'Pause' : 'Start'}
             </button>
             {timerSeconds > 0 && (
               <button
                 onClick={() => { setTimerSeconds(0); setIsTimerRunning(false); }}
-                className="text-[10px] text-[#858585] hover:text-white"
+                className="text-[10px] text-[#858585] hover:text-white cursor-pointer"
               >
                 Reset
               </button>
@@ -366,39 +300,20 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* Right Action Bar: Run Code & Submit */}
-        <div className="flex items-center gap-2 sm:gap-2.5">
-          {/* Socratic Coach Tab Switcher */}
-          <button
-            onClick={() => setLeftTab(leftTab === 'ai-coach' ? 'description' : 'ai-coach')}
-            className={`h-7 inline-flex items-center gap-1.5 px-3 rounded-md text-xs font-medium border transition-colors leading-none ${
-              leftTab === 'ai-coach'
-                ? 'bg-[#00B8A3]/20 border-[#00B8A3] text-[#00B8A3]'
-                : 'bg-[#2A2A2A] border-[#3C3C3C] hover:border-[#00B8A3] text-[#EFF1F6]'
-            }`}
-          >
-            <Sparkles size={13} className="text-[#00B8A3]" />
-            <span className="hidden sm:inline">TeetCode AI Coach</span>
-            <span className="sm:hidden">AI</span>
-          </button>
-
-          {/* Run Code Button */}
+        <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={handleRunCode}
             disabled={isRunning || isSubmitting}
-            className="h-7 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-[#2C2C2C] hover:bg-[#383838] border border-[#3E3E3E] text-xs font-semibold text-white transition-colors disabled:opacity-50 cursor-pointer shadow-xs leading-none"
-            title="Run code against sample test cases (Ctrl + ')"
+            className="h-7 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-[#2C2C2C] hover:bg-[#383838] border border-[#3E3E3E] text-xs font-semibold text-white transition-colors disabled:opacity-50 cursor-pointer leading-none"
           >
             <Play size={13} className="text-[#00B8A3] fill-[#00B8A3]" />
             <span>{isRunning ? 'Running...' : 'Run'}</span>
           </button>
 
-          {/* Submit Code Button (LeetCode Green) */}
           <button
             onClick={handleSubmitCode}
             disabled={isRunning || isSubmitting}
             className="h-7 inline-flex items-center gap-1.5 px-4 rounded-md bg-[#2CBB5D] hover:bg-[#26A653] active:bg-[#1E8A42] text-xs font-bold text-white transition-colors disabled:opacity-50 shadow-sm cursor-pointer leading-none"
-            title="Submit solution for full evaluation"
           >
             <Send size={13} />
             <span>{isSubmitting ? 'Evaluating...' : 'Submit'}</span>
@@ -406,34 +321,33 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* WORKSPACE CONTENT: Split Screen (Left: Problem / AI / Editorial, Right: Editor / Console) */}
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
-        {/* LEFT PANE (5 Cols): Tabs (Description, Editorial / Hints, Solutions, AI Coach) */}
-        <div className="lg:col-span-5 bg-[#1F1F1F] border-r border-[#333333] flex flex-col overflow-hidden">
-          {/* Left Panel Tab Headers */}
+      {/* SPLIT WORKSPACE */}
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 lg:overflow-hidden">
+        {/* LEFT PANE */}
+        <div className="lg:col-span-5 bg-[#1F1F1F] border-b lg:border-b-0 lg:border-r border-[#333333] flex flex-col lg:overflow-hidden">
           <div className="h-9 bg-[#262626] border-b border-[#333333] px-2 flex items-center gap-1 overflow-x-auto shrink-0 scrollbar-none">
             <button
               onClick={() => setLeftTab('description')}
-              className={`h-9 px-3 text-xs font-medium transition-colors inline-flex items-center gap-1.5 border-b-2 ${
+              className={`h-9 px-3 text-xs font-medium transition-colors inline-flex items-center gap-1.5 border-b-2 cursor-pointer shrink-0 ${
                 leftTab === 'description'
-                  ? 'bg-[#1F1F1F] text-white border-[#FFA116] font-semibold'
+                  ? `bg-[#1F1F1F] text-white font-semibold ${companyTheme.workspaceTabBorderClass}`
                   : 'border-transparent text-[#A1A1AA] hover:text-white hover:bg-[#2A2A2A]'
               }`}
             >
-              <FileCode size={13} className="text-[#FFA116]" />
+              <FileCode size={13} className={companyTheme.workspaceTabTextClass} />
               <span>Description</span>
             </button>
 
             <button
               onClick={() => setLeftTab('editorial')}
-              className={`h-9 px-3 text-xs font-medium transition-colors inline-flex items-center gap-1.5 border-b-2 ${
+              className={`h-9 px-3 text-xs font-medium transition-colors inline-flex items-center gap-1.5 border-b-2 cursor-pointer shrink-0 ${
                 leftTab === 'editorial'
-                  ? 'bg-[#1F1F1F] text-white border-[#FFA116] font-semibold'
+                  ? `bg-[#1F1F1F] text-white font-semibold ${companyTheme.workspaceTabBorderClass}`
                   : 'border-transparent text-[#A1A1AA] hover:text-white hover:bg-[#2A2A2A]'
               }`}
             >
               <HelpCircle size={13} className="text-[#00B8A3]" />
-              <span>Editorial & Hints</span>
+              <span>Hints</span>
               {problem.hints.length > 0 && (
                 <span className="text-[10px] px-1 py-0.2 rounded bg-[#333333] text-[#A1A1AA] font-mono leading-none">
                   {problem.hints.length}
@@ -442,23 +356,10 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
             </button>
 
             <button
-              onClick={() => setLeftTab('ai-coach')}
-              className={`h-9 px-3 text-xs font-medium transition-colors inline-flex items-center gap-1.5 border-b-2 ${
-                leftTab === 'ai-coach'
-                  ? 'bg-[#1F1F1F] text-white border-[#00B8A3] font-semibold'
-                  : 'border-transparent text-[#A1A1AA] hover:text-white hover:bg-[#2A2A2A]'
-              }`}
-            >
-              <Sparkles size={13} className="text-[#00B8A3]" />
-              <span>Socratic AI Coach</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-[#00B8A3] animate-pulse"></span>
-            </button>
-
-            <button
               onClick={() => setLeftTab('submissions')}
-              className={`h-9 px-3 text-xs font-medium transition-colors inline-flex items-center gap-1.5 border-b-2 ${
+              className={`h-9 px-3 text-xs font-medium transition-colors inline-flex items-center gap-1.5 border-b-2 cursor-pointer shrink-0 ${
                 leftTab === 'submissions'
-                  ? 'bg-[#1F1F1F] text-white border-[#FFA116] font-semibold'
+                  ? `bg-[#1F1F1F] text-white font-semibold ${companyTheme.workspaceTabBorderClass}`
                   : 'border-transparent text-[#A1A1AA] hover:text-white hover:bg-[#2A2A2A]'
               }`}
             >
@@ -467,57 +368,41 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
             </button>
           </div>
 
-          {/* Left Panel Body */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-5 text-[#EFF1F6]">
-            {/* TAB 1: DESCRIPTION */}
+          <div className="flex-1 overflow-y-auto p-4 sm:p-5 text-[#EFF1F6] select-text">
             {leftTab === 'description' && (
               <div className="space-y-5">
-                {/* Problem Header */}
                 <div>
-                  <h1 className="text-xl font-bold text-white tracking-tight flex items-center gap-2">
-                    <span>{currentProbMeta.id}.</span>
-                    <span>{problem.title}</span>
-                  </h1>
+                  <div className="flex items-start justify-between gap-3">
+                    <h1 className="text-xl font-bold text-white tracking-tight">
+                      <span>{currentSeqNum}. {problem.title}</span>
+                    </h1>
+                    <span
+                      className="text-[10px] font-mono text-[#71717A] px-1.5 py-0.5 rounded bg-[#262626] border border-[#333333] shrink-0 mt-1"
+                      title={`LeetCode #${problem.leetcode_id}`}
+                    >
+                      LC {problem.leetcode_id}
+                    </span>
+                  </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5 mt-3">
+                  <div className="flex flex-wrap items-center gap-2 mt-3">
                     <span className={`text-xs font-medium px-2.5 py-0.5 rounded-full border ${diffBadgeColor}`}>
                       {problem.difficulty}
                     </span>
-
-                    {/* Topics */}
+                    <span className={`text-xs font-mono px-2.5 py-0.5 rounded-full border ${companyTheme.badgeClass}`}>
+                      {problem.company}
+                    </span>
                     {problem.topics.map((t) => (
                       <span key={t} className="text-[11px] px-2 py-0.5 rounded-full bg-[#2A2A2A] border border-[#3C3C3C] text-[#A1A1AA]">
                         {t}
                       </span>
                     ))}
-
-                    {/* Likes & Bookmarks */}
-                    <div className="flex items-center gap-3 ml-auto text-xs text-[#858585]">
-                      <button
-                        onClick={() => { setIsLiked(!isLiked); setLikes(prev => isLiked ? prev - 1 : prev + 1); }}
-                        className={`flex items-center gap-1 hover:text-white transition-colors ${isLiked ? 'text-[#00B8A3]' : ''}`}
-                      >
-                        <ThumbsUp size={13} />
-                        <span>{likes}</span>
-                      </button>
-                      <button
-                        onClick={() => setIsBookmarked(!isBookmarked)}
-                        className={`hover:text-[#FFA116] transition-colors ${isBookmarked ? 'text-[#FFA116]' : ''}`}
-                      >
-                        <Bookmark size={14} className={isBookmarked ? 'fill-[#FFA116]' : ''} />
-                      </button>
-                    </div>
                   </div>
                 </div>
 
-                {/* Problem Description Content */}
-                <div className="text-xs leading-relaxed text-[#D1D5DB] space-y-3 font-sans">
-                  {problem.description.split('\n\n').map((para, i) => (
-                    <p key={i}>{para}</p>
-                  ))}
+                <div className="text-xs leading-relaxed text-[#D1D5DB] space-y-3 font-sans whitespace-pre-line">
+                  {problem.description}
                 </div>
 
-                {/* Examples */}
                 <div className="space-y-4 pt-2">
                   <h3 className="text-xs font-bold text-white uppercase tracking-wider font-mono">
                     Examples
@@ -528,11 +413,11 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
                       <div className="space-y-1">
                         <div>
                           <strong className="text-[#A1A1AA]">Input: </strong>
-                          <span className="text-[#EFF1F6]">{ex.input}</span>
+                          <span className="text-[#EFF1F6] break-all">{ex.input}</span>
                         </div>
                         <div>
                           <strong className="text-[#A1A1AA]">Output: </strong>
-                          <span className="text-[#00B8A3] font-bold">{ex.output}</span>
+                          <span className="text-[#00B8A3] font-bold break-all">{ex.output}</span>
                         </div>
                         {ex.explanation && (
                           <div>
@@ -545,10 +430,9 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
                   ))}
                 </div>
 
-                {/* Constraints */}
                 <div className="space-y-2 pt-2">
                   <h3 className="text-xs font-bold text-white uppercase tracking-wider font-mono">
-                    Constraints:
+                    Constraints
                   </h3>
                   <ul className="list-disc list-inside space-y-1 text-xs font-mono text-[#D1D5DB]">
                     {problem.constraints.map((c, idx) => (
@@ -559,51 +443,39 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
                   </ul>
                 </div>
 
-                {/* Companies Tag Box */}
-                <div className="pt-4 border-t border-[#333333] flex items-center justify-between text-xs text-[#858585]">
-                  <div className="flex items-center gap-1.5">
-                    <Tag size={12} className="text-[#FFA116]" />
-                    <span>Companies:</span>
-                    <span className="text-[#A1A1AA]">Google, Meta, Amazon, Apple, Microsoft</span>
-                  </div>
+                <div className="pt-4 border-t border-[#333333] flex items-center gap-2 text-xs text-[#858585]">
+                  <Tag size={12} style={{ color: companyTheme.accentHex }} />
+                  <span>Section:</span>
+                  <span className="text-[#EFF1F6] font-semibold">{problem.company}</span>
                 </div>
               </div>
             )}
 
-            {/* TAB 2: EDITORIAL & PROGRESSIVE 5-TIER HINTS */}
             {leftTab === 'editorial' && (
               <div className="space-y-4">
                 <div className="border-b border-[#333333] pb-3">
                   <h2 className="text-sm font-bold text-white font-mono uppercase tracking-wider flex items-center gap-2">
                     <HelpCircle size={15} className="text-[#00B8A3]" />
-                    <span>Progressive 5-Tier Hints</span>
+                    <span>Progressive Hints</span>
                   </h2>
                   <p className="text-xs text-[#A1A1AA] mt-1">
-                    TeetCode unlocks hints gradually to help you build interview problem-solving intuition without spoiling the invariant.
+                    Unlock hints step by step when you need a nudge.
                   </p>
                 </div>
 
                 <div className="space-y-3">
                   {problem.hints.map((h) => {
                     const isUnlocked = unlockedHintLevel >= h.level;
-                    const tierNames = [
-                      'Tier 1: High-Level Orientation',
-                      'Tier 2: Invariant & Algorithm Choice',
-                      'Tier 3: Structured Pseudo-Code',
-                      'Tier 4: Detailed Step-by-Step Logic',
-                      'Tier 5: Full Reference Solution'
-                    ];
-
                     return (
                       <div
                         key={h.level}
                         className={`p-3.5 border rounded-lg transition-all ${
                           isUnlocked
                             ? 'bg-[#262626] border-[#00B8A3]/40 shadow-sm'
-                            : 'bg-[#202020] border-[#333333] opacity-80'
+                            : 'bg-[#202020] border-[#333333] opacity-85'
                         }`}
                       >
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <span className={`text-[10px] font-mono px-2 py-0.5 rounded font-bold ${
                               isUnlocked ? 'bg-[#00B8A3]/20 text-[#00B8A3]' : 'bg-[#333333] text-[#858585]'
@@ -611,16 +483,16 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
                               Level {h.level}
                             </span>
                             <span className="text-xs font-semibold text-white">
-                              {tierNames[h.level - 1] || `Hint ${h.level}`}
+                              {h.title}
                             </span>
                           </div>
 
                           {!isUnlocked && (
                             <button
-                              onClick={() => handleCoachAction('hint', h.level)}
-                              className="px-2.5 py-1 rounded bg-[#FFA116] text-black text-[11px] font-bold hover:bg-[#FFB03A] transition-colors"
+                              onClick={() => setUnlockedHintLevel(Math.max(unlockedHintLevel, h.level))}
+                              className="px-2.5 py-1 rounded bg-[#FFA116] text-black text-[11px] font-bold hover:bg-[#FFB03A] transition-colors cursor-pointer"
                             >
-                              Unlock Hint
+                              Unlock
                             </button>
                           )}
                         </div>
@@ -637,7 +509,7 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
                           </div>
                         ) : (
                           <p className="mt-2 text-[11px] text-[#858585] italic">
-                            Hint locked. Click "Unlock Hint" to reveal without seeing code spoilers.
+                            Hint locked. Click &quot;Unlock&quot; to reveal.
                           </p>
                         )}
                       </div>
@@ -647,104 +519,6 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
               </div>
             )}
 
-            {/* TAB 3: SOCRATIC AI COACH INTERACTION */}
-            {leftTab === 'ai-coach' && (
-              <div className="flex flex-col h-full space-y-4">
-                <div className="border-b border-[#333333] pb-3 shrink-0">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Sparkles size={15} className="text-[#00B8A3]" />
-                      <h2 className="text-sm font-bold text-white font-mono uppercase tracking-wider">
-                        TeetCode Socratic Coach
-                      </h2>
-                    </div>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#00B8A3]/10 text-[#00B8A3] border border-[#00B8A3]/30 font-bold">
-                      Interactive
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#A1A1AA] mt-1">
-                    Ask questions, verify your approach invariants, or ask for subtle nudges.
-                  </p>
-                </div>
-
-                {/* Quick Action Prompt Chips */}
-                <div className="flex flex-wrap gap-1.5 shrink-0">
-                  <button
-                    onClick={() => handleCoachAction('hint')}
-                    className="px-2.5 py-1 rounded-md bg-[#282828] hover:bg-[#333333] border border-[#3C3C3C] text-[11px] text-[#EFF1F6] transition-colors"
-                  >
-                    💡 Give subtle hint
-                  </button>
-                  <button
-                    onClick={() => handleCoachAction('approach')}
-                    className="px-2.5 py-1 rounded-md bg-[#282828] hover:bg-[#333333] border border-[#3C3C3C] text-[11px] text-[#EFF1F6] transition-colors"
-                  >
-                    🔍 Check my invariant
-                  </button>
-                  <button
-                    onClick={() => handleCoachAction('mistake')}
-                    className="px-2.5 py-1 rounded-md bg-[#282828] hover:bg-[#333333] border border-[#3C3C3C] text-[11px] text-[#EFF1F6] transition-colors"
-                  >
-                    🐛 Spot my edge-case bug
-                  </button>
-                  <button
-                    onClick={() => handleCoachAction('complexity')}
-                    className="px-2.5 py-1 rounded-md bg-[#282828] hover:bg-[#333333] border border-[#3C3C3C] text-[11px] text-[#EFF1F6] transition-colors"
-                  >
-                    ⚡ Analyze Big-O
-                  </button>
-                </div>
-
-                {/* Message Transcript */}
-                <div ref={chatScrollRef} className="space-y-3 flex-1 overflow-y-auto pr-1">
-                  {chatMessages.map((msg, i) => (
-                    <div
-                      key={i}
-                      className={`p-3 rounded-lg text-xs leading-relaxed ${
-                        msg.role === 'assistant'
-                          ? 'bg-[#242424] border border-[#3C3C3C] text-[#EFF1F6]'
-                          : 'bg-[#333333] border border-[#444444] text-white ml-6'
-                      }`}
-                    >
-                      <div className="text-[10px] font-mono font-bold mb-1 flex items-center justify-between">
-                        <span className={msg.role === 'assistant' ? 'text-[#00B8A3]' : 'text-[#FFA116]'}>
-                          {msg.role === 'assistant' ? '🤖 TeetCode AI Coach' : '👤 You'}
-                        </span>
-                      </div>
-                      <div className="whitespace-pre-wrap font-sans">{msg.content}</div>
-                    </div>
-                  ))}
-
-                  {isCoachTyping && (
-                    <div className="p-3 bg-[#242424] border border-[#3C3C3C] rounded-lg text-xs text-[#A1A1AA] flex items-center gap-2">
-                      <div className="w-3.5 h-3.5 border-2 border-[#00B8A3] border-t-transparent rounded-full animate-spin"></div>
-                      <span>TeetCode AI is formulating a Socratic question...</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* User Input Input Box */}
-                <div className="pt-2 border-t border-[#333333] flex items-center gap-2 shrink-0">
-                  <input
-                    type="text"
-                    placeholder="Ask a question or explain your reasoning..."
-                    value={userInputMessage}
-                    onChange={(e) => setUserInputMessage(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && handleSendChatMessage()}
-                    className="flex-1 px-3 py-2 bg-[#1A1A1A] border border-[#3C3C3C] rounded-md text-xs text-white placeholder:text-[#858585] focus:outline-none focus:border-[#FFA116] font-sans"
-                  />
-                  <button
-                    onClick={handleSendChatMessage}
-                    disabled={isCoachTyping || !userInputMessage.trim()}
-                    className="p-2 rounded-md bg-[#FFA116] text-black hover:bg-[#FFB03A] disabled:opacity-40 transition-colors"
-                  >
-                    <Send size={14} />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* TAB 4: SUBMISSIONS */}
             {leftTab === 'submissions' && (
               <div className="space-y-4">
                 <div className="border-b border-[#333333] pb-3 flex items-center justify-between">
@@ -753,12 +527,12 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
                       Recent Submissions
                     </h2>
                     <p className="text-xs text-[#A1A1AA] mt-1">
-                      Your real execution telemetry and benchmark records for {problem.title}.
+                      Execution history for {currentSeqNum}. {problem.title}
                     </p>
                   </div>
                   <button
-                    onClick={() => problem && api.getSubmissions(problem.id).then(setSubmissionsList)}
-                    className="p-1.5 text-xs text-[#A1A1AA] hover:text-white rounded bg-[#2A2A2A] border border-[#3C3C3C]"
+                    onClick={() => api.getSubmissions(problem.id).then(setSubmissionsList)}
+                    className="p-1.5 text-xs text-[#A1A1AA] hover:text-white rounded bg-[#2A2A2A] border border-[#3C3C3C] cursor-pointer"
                     title="Refresh submissions"
                   >
                     <RotateCcw size={12} />
@@ -768,55 +542,130 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
                 {submissionsList.length === 0 ? (
                   <div className="p-6 bg-[#262626] border border-[#333333] rounded-xl text-center space-y-2">
                     <p className="text-xs text-[#A1A1AA]">No submissions yet for this problem.</p>
-                    <p className="text-[11px] text-[#666666]">Write your solution in the editor and click Submit to benchmark it.</p>
+                    <p className="text-[11px] text-[#666666]">Write your solution and click Submit.</p>
                   </div>
                 ) : (
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     {submissionsList.map((sub, i) => {
                       const isAcc = sub.status === 'Accepted';
+                      const review = sub.ai_review;
+                      const bestTime = review?.best_time_complexity || problem.optimal_time_complexity;
+                      const bestSpace = review?.best_space_complexity || problem.optimal_space_complexity;
+                      const isSelected = selectedSub?.id === sub.id;
                       return (
                         <div
                           key={sub.id || i}
-                          onClick={() => setSelectedSub(selectedSub?.id === sub.id ? null : sub)}
-                          className="p-3 bg-[#262626] hover:bg-[#2A2A2A] border border-[#3C3C3C] rounded-lg cursor-pointer transition-colors text-xs font-mono"
+                          onClick={() => setSelectedSub(isSelected ? null : sub)}
+                          className={`p-3 bg-[#262626] hover:bg-[#2A2A2A] border rounded-lg cursor-pointer transition-colors text-xs font-mono ${
+                            isSelected ? 'border-[#FFA116]/60' : 'border-[#3C3C3C]'
+                          }`}
                         >
                           <div className="flex items-center justify-between">
                             <div className="space-y-1">
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-2 flex-wrap">
                                 <span className={`font-bold flex items-center gap-1 ${isAcc ? 'text-[#00B8A3]' : 'text-[#FF375F]'}`}>
                                   {isAcc ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
                                   <span>{sub.status}</span>
                                 </span>
-                                <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#333333] text-[#A1A1AA] uppercase">
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#333333] text-[#A1A1AA] uppercase">
                                   {sub.language}
                                 </span>
+                                {review?.time_complexity && (
+                                  <span
+                                    className={`text-[10px] px-1.5 py-0.5 rounded border ${
+                                      review.is_optimal
+                                        ? 'bg-[#00B8A3]/10 text-[#00B8A3] border-[#00B8A3]/30'
+                                        : 'bg-[#FFA116]/10 text-[#FFA116] border-[#FFA116]/30'
+                                    }`}
+                                  >
+                                    {review.time_complexity}
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[11px] text-[#858585]">
-                                Runtime: {sub.execution_time_ms} ms • Memory: {Math.round(sub.memory_kb / 1024 * 10) / 10} MB • Passed {sub.passed_tests}/{sub.total_tests}
+                                Runtime: {sub.execution_time_ms} ms • Passed {sub.passed_tests}/{sub.total_tests}
                               </div>
                             </div>
                             <span className="text-[#858585] text-[10px]">
-                              {sub.created_at ? new Date(sub.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recent'}
+                              {sub.created_at ? new Date(sub.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
                             </span>
                           </div>
 
-                          {selectedSub?.id === sub.id && sub.code && (
-                            <div className="mt-3 pt-3 border-t border-[#3A3A3A] space-y-2">
-                              <div className="flex items-center justify-between text-[11px] text-[#A1A1AA]">
-                                <span>Submitted Code</span>
-                                <button
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setCode(sub.code);
-                                  }}
-                                  className="px-2 py-0.5 rounded bg-[#FFA116] text-black font-sans font-bold text-[10px] hover:bg-[#FFB03A]"
-                                >
-                                  Load into Editor
-                                </button>
+                          {isSelected && (
+                            <div className="mt-3 pt-3 border-t border-[#3A3A3A] space-y-3">
+                              {/* Time & Space Complexity Comparison */}
+                              <div className="p-3 rounded-lg bg-[#1A1A1A] border border-[#333333] space-y-2.5">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[11px] font-bold text-[#EFF1F6] uppercase tracking-wider">
+                                    Complexity Analysis
+                                  </span>
+                                  {review && (
+                                    <span
+                                      className={`text-[10px] px-2 py-0.5 rounded font-semibold ${
+                                        review.is_optimal
+                                          ? 'bg-[#00B8A3]/15 text-[#00B8A3] border border-[#00B8A3]/30'
+                                          : 'bg-[#FFA116]/15 text-[#FFA116] border border-[#FFA116]/30'
+                                      }`}
+                                    >
+                                      {review.is_optimal ? 'Optimal Complexity' : 'Can Be Optimized'}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div className="p-2 rounded bg-[#242424] border border-[#323232]">
+                                    <div className="text-[10px] text-[#858585]">Your Time Complexity</div>
+                                    <div className="text-sm font-bold text-white mt-0.5">
+                                      {review?.time_complexity || '—'}
+                                    </div>
+                                  </div>
+                                  <div className="p-2 rounded bg-[#242424] border border-[#00B8A3]/30">
+                                    <div className="text-[10px] text-[#00B8A3]">Best Possible Time</div>
+                                    <div className="text-sm font-bold text-[#00B8A3] mt-0.5">
+                                      {bestTime}
+                                    </div>
+                                  </div>
+                                  <div className="p-2 rounded bg-[#242424] border border-[#323232]">
+                                    <div className="text-[10px] text-[#858585]">Your Space Complexity</div>
+                                    <div className="text-xs font-semibold text-[#EFF1F6] mt-0.5">
+                                      {review?.space_complexity || '—'}
+                                    </div>
+                                  </div>
+                                  <div className="p-2 rounded bg-[#242424] border border-[#323232]">
+                                    <div className="text-[10px] text-[#858585]">Best Possible Space</div>
+                                    <div className="text-xs font-semibold text-[#A1A1AA] mt-0.5">
+                                      {bestSpace}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {review?.reason && (
+                                  <p className="text-[11px] font-sans text-[#A1A1AA] leading-relaxed">
+                                    {review.reason}
+                                  </p>
+                                )}
                               </div>
-                              <pre className="p-2.5 bg-[#1A1A1A] rounded text-[11px] text-[#EFF1F6] overflow-x-auto max-h-48 border border-[#333333]">
-                                {sub.code}
-                              </pre>
+
+                              {sub.code && (
+                                <div className="space-y-2">
+                                  <div className="flex items-center justify-between text-[11px] text-[#A1A1AA]">
+                                    <span>Submitted Code</span>
+                                    <button
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setLanguage(sub.language);
+                                        setCode(sub.code);
+                                      }}
+                                      className="px-2 py-0.5 rounded bg-[#FFA116] text-black font-sans font-bold text-[10px] hover:bg-[#FFB03A] cursor-pointer"
+                                    >
+                                      Load into Editor
+                                    </button>
+                                  </div>
+                                  <pre className="p-2.5 bg-[#1A1A1A] rounded text-[11px] text-[#EFF1F6] overflow-x-auto max-h-48 border border-[#333333]">
+                                    {sub.code}
+                                  </pre>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -829,11 +678,9 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* RIGHT PANE (7 Cols): Code Editor (Top) & Test Case Runner (Bottom) */}
-        <div className="lg:col-span-7 bg-[#1A1A1A] flex flex-col overflow-hidden">
-          {/* Editor Header Bar */}
+        {/* RIGHT PANE */}
+        <div className="lg:col-span-7 bg-[#1A1A1A] flex flex-col lg:overflow-hidden min-h-[540px]">
           <div className="h-10 bg-[#262626] border-b border-[#333333] px-3 flex items-center justify-between shrink-0">
-            {/* Language Switcher */}
             <div className="flex items-center gap-2">
               <Code2 size={14} className="text-[#FFA116]" />
               <select
@@ -841,25 +688,23 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
                 onChange={(e) => handleLanguageChange(e.target.value)}
                 className="h-7 py-0 px-2.5 bg-[#2A2A2A] border border-[#3C3C3C] hover:border-[#4A4A4A] rounded-md text-xs font-semibold text-white focus:outline-none focus:border-[#FFA116] cursor-pointer"
               >
-                <option value="cpp">C++ (g++ 17)</option>
                 <option value="python">Python 3</option>
+                <option value="cpp">C++ (GCC)</option>
                 <option value="java">Java 17</option>
-                <option value="javascript">JavaScript (Node.js)</option>
               </select>
             </div>
 
-            {/* Editor Action Controls */}
             <div className="flex items-center gap-1.5 text-[#A1A1AA]">
               <button
                 onClick={handleCopyCode}
-                className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-[#333333] hover:text-white transition-colors"
+                className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-[#333333] hover:text-white transition-colors cursor-pointer"
                 title="Copy code"
               >
                 {isCopied ? <Check size={14} className="text-[#00B8A3]" /> : <Copy size={14} />}
               </button>
               <button
                 onClick={handleResetCode}
-                className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-[#333333] hover:text-white transition-colors"
+                className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-[#333333] hover:text-white transition-colors cursor-pointer"
                 title="Reset to starter code"
               >
                 <RotateCcw size={14} />
@@ -878,24 +723,23 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
             </div>
           </div>
 
-          {/* Monaco Code Editor */}
-          <div className="flex-1 bg-[#1E1E1E] overflow-hidden">
+          <div className="flex-1 bg-[#1E1E1E] min-h-[300px] overflow-hidden">
             <CodeEditor
               value={code}
-              language={monacoLanguage}
+              language={language}
               onChange={(val) => setCode(val)}
               fontSize={fontSize}
+              tabSize={tabSize}
             />
           </div>
 
-          {/* BOTTOM DRAWER: Test Cases, Test Results, and AI Review */}
+          {/* BOTTOM CONSOLE */}
           <div className="h-56 bg-[#202020] border-t border-[#333333] flex flex-col shrink-0">
-            {/* Drawer Tab Headers */}
             <div className="h-9 bg-[#262626] border-b border-[#333333] px-3 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-1">
                 <button
                   onClick={() => setRightBottomTab('testcase')}
-                  className={`h-9 px-3 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 border-b-2 leading-none ${
+                  className={`h-9 px-3 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 border-b-2 leading-none cursor-pointer ${
                     rightBottomTab === 'testcase'
                       ? 'text-white border-[#FFA116] bg-[#202020]'
                       : 'border-transparent text-[#858585] hover:text-[#A1A1AA] hover:bg-[#252525]'
@@ -907,7 +751,7 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
 
                 <button
                   onClick={() => setRightBottomTab('result')}
-                  className={`h-9 px-3 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 border-b-2 leading-none ${
+                  className={`h-9 px-3 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 border-b-2 leading-none cursor-pointer ${
                     rightBottomTab === 'result'
                       ? 'text-white border-[#FFA116] bg-[#202020]'
                       : 'border-transparent text-[#858585] hover:text-[#A1A1AA] hover:bg-[#252525]'
@@ -916,43 +760,21 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
                   <Play size={12} className="text-[#00B8A3]" />
                   <span>Test Result</span>
                   {runResult && (
-                    <span className={`w-2 h-2 rounded-full ${runResult.status === 'Accepted' ? 'bg-[#00B8A3]' : 'bg-[#FF375F]'}`}></span>
+                    <span className={`w-2 h-2 rounded-full ${runResult.status === 'Accepted' ? 'bg-[#00B8A3]' : 'bg-[#FF375F]'}`} />
                   )}
                 </button>
-
-                <button
-                  onClick={() => setRightBottomTab('review')}
-                  className={`h-9 px-3 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 border-b-2 leading-none ${
-                    rightBottomTab === 'review'
-                      ? 'text-white border-[#00B8A3] bg-[#202020]'
-                      : 'border-transparent text-[#858585] hover:text-[#A1A1AA] hover:bg-[#252525]'
-                  }`}
-                >
-                  <Cpu size={12} className="text-[#00B8A3]" />
-                  <span>AI Review</span>
-                  {aiReview && (
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#00B8A3]/20 text-[#00B8A3] font-mono font-bold leading-none">New</span>
-                  )}
-                </button>
-              </div>
-
-              {/* Console Status summary */}
-              <div className="text-[11px] font-mono text-[#858585] hidden sm:block">
-                TeetCode Execution Engine Active
               </div>
             </div>
 
-            {/* Drawer Body */}
-            <div className="flex-1 overflow-y-auto p-3 text-xs font-mono">
-              {/* TAB 1: TESTCASE TABS */}
+            <div className="flex-1 overflow-y-auto p-3 text-xs font-mono select-text">
               {rightBottomTab === 'testcase' && (
                 <div className="space-y-3">
-                  <div className="flex items-center gap-1.5">
-                    {problem.test_cases.filter(tc => !tc.is_hidden).map((tc, idx) => (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {displayedTestCases.map((_tc, idx) => (
                       <button
                         key={idx}
                         onClick={() => { setIsCustomMode(false); setActiveTestCaseIndex(idx); }}
-                        className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                        className={`px-2.5 py-1 rounded text-xs font-medium transition-colors cursor-pointer ${
                           !isCustomMode && activeTestCaseIndex === idx
                             ? 'bg-[#333333] text-white font-bold border border-[#444444]'
                             : 'bg-[#1A1A1A] text-[#858585] hover:text-white border border-[#2C2C2C]'
@@ -963,7 +785,7 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
                     ))}
                     <button
                       onClick={() => setIsCustomMode(true)}
-                      className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                      className={`px-2.5 py-1 rounded text-xs font-medium transition-colors cursor-pointer ${
                         isCustomMode
                           ? 'bg-[#333333] text-white font-bold border border-[#444444]'
                           : 'bg-[#1A1A1A] text-[#858585] hover:text-white border border-[#2C2C2C]'
@@ -973,18 +795,18 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
                     </button>
                   </div>
 
-                  {!isCustomMode ? (
+                  {!isCustomMode && activeTestCase ? (
                     <div className="space-y-2">
                       <div className="p-2.5 bg-[#1A1A1A] border border-[#2C2C2C] rounded space-y-1">
                         <div className="text-[10px] text-[#858585] uppercase">Input:</div>
-                        <div className="text-[#EFF1F6] overflow-x-auto">
-                          {problem.test_cases[activeTestCaseIndex]?.input}
+                        <div className="text-[#EFF1F6] overflow-x-auto break-all">
+                          {activeTestCase.input}
                         </div>
                       </div>
                       <div className="p-2.5 bg-[#1A1A1A] border border-[#2C2C2C] rounded space-y-1">
                         <div className="text-[10px] text-[#858585] uppercase">Expected Output:</div>
-                        <div className="text-[#00B8A3] font-bold">
-                          {problem.test_cases[activeTestCaseIndex]?.expected_output}
+                        <div className="text-[#00B8A3] font-bold break-all">
+                          {activeTestCase.expected_output}
                         </div>
                       </div>
                     </div>
@@ -994,7 +816,7 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
                       <textarea
                         value={customTestCase}
                         onChange={(e) => setCustomTestCase(e.target.value)}
-                        placeholder='e.g. [[["1","0"],["0","1"]]] or [2, 7, 11, 15], 9'
+                        placeholder="e.g. [[1, 1, 2]]"
                         className="w-full h-16 p-2 bg-[#1A1A1A] border border-[#3C3C3C] rounded text-white font-mono text-xs focus:outline-none focus:border-[#FFA116]"
                       />
                     </div>
@@ -1002,17 +824,15 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
                 </div>
               )}
 
-              {/* TAB 2: TEST RESULT / SUBMISSION RESULT */}
               {rightBottomTab === 'result' && (
                 <div className="space-y-3">
                   {!runResult ? (
                     <div className="h-full flex items-center justify-center text-[#858585] py-8">
-                      Click "Run" or "Submit" to test your code against TeetCode test cases.
+                      Click &quot;Run&quot; or &quot;Submit&quot; to execute your solution.
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      {/* Status Banner */}
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between flex-wrap gap-2">
                         <div className="flex items-center gap-2">
                           <span className={`text-base font-bold ${
                             runResult.status === 'Accepted' ? 'text-[#00B8A3]' : 'text-[#FF375F]'
@@ -1020,17 +840,21 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
                             {runResult.status}
                           </span>
                           <span className="text-[#858585] text-xs">
-                            ({runResult.passed_count}/{runResult.total_count} test cases passed)
+                            ({runResult.passed_count}/{runResult.total_count} passed)
                           </span>
                         </div>
 
                         <div className="flex items-center gap-4 text-xs text-[#A1A1AA]">
                           <span>Runtime: <strong className="text-white">{runResult.execution_time_ms} ms</strong></span>
-                          <span>Memory: <strong className="text-white">{runResult.memory_kb} KB</strong></span>
                         </div>
                       </div>
 
-                      {/* Details Box */}
+                      {runResult.stderr && (
+                        <pre className="p-2.5 bg-[#FF375F]/10 border border-[#FF375F]/30 rounded text-[11px] text-[#FF8A9E] overflow-x-auto whitespace-pre-wrap">
+                          {runResult.stderr}
+                        </pre>
+                      )}
+
                       {runResult.results && runResult.results.length > 0 && (
                         <div className="space-y-2">
                           {runResult.results.map((tr, idx) => (
@@ -1048,14 +872,14 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
                                   {tr.passed ? '✓ Passed' : '✗ Failed'}
                                 </span>
                               </div>
-                              <div className="grid grid-cols-2 gap-2 text-[11px]">
-                                <div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                                <div className="break-all">
                                   <span className="text-[#858585]">Your Output: </span>
                                   <span className={tr.passed ? 'text-[#EFF1F6]' : 'text-[#FF375F] font-bold'}>
                                     {tr.actual_output || tr.error || 'None'}
                                   </span>
                                 </div>
-                                <div>
+                                <div className="break-all">
                                   <span className="text-[#858585]">Expected: </span>
                                   <span className="text-[#00B8A3]">{tr.expected_output}</span>
                                 </div>
@@ -1069,41 +893,6 @@ export const ProblemWorkspace: React.FC<ProblemWorkspaceProps> = ({
                         <div className="p-2 bg-[#1A1A1A] border border-[#2C2C2C] rounded">
                           <div className="text-[10px] text-[#858585] uppercase">Stdout:</div>
                           <pre className="text-[#D1D5DB] text-xs">{runResult.stdout}</pre>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* TAB 3: AI REVIEW / CODE DIAGNOSTIC */}
-              {rightBottomTab === 'review' && (
-                <div className="space-y-3">
-                  {!aiReview ? (
-                    <div className="h-full flex items-center justify-center text-[#858585] py-8">
-                      Submit your solution to generate a deep AST diagnostic and complexity review.
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      <div className="p-3 bg-[#242424] border border-[#3C3C3C] rounded-lg">
-                        <div className="text-[11px] font-bold text-[#00B8A3] flex items-center gap-1.5 mb-1">
-                          <Sparkles size={13} />
-                          <span>Complexity Breakdown:</span>
-                        </div>
-                        <div className="text-xs text-[#EFF1F6] leading-relaxed">
-                          Time: {aiReview.time_complexity} (Optimal: {aiReview.time_complexity_optimal}) • Space: {aiReview.space_complexity} (Optimal: {aiReview.space_complexity_optimal})
-                        </div>
-                      </div>
-
-                      {aiReview.recommendations && aiReview.recommendations.length > 0 && (
-                        <div className="p-3 bg-[#242424] border border-[#3C3C3C] rounded-lg space-y-1.5">
-                          <div className="text-[11px] font-bold text-[#FFA116]">Optimization Invariants:</div>
-                          {aiReview.recommendations.map((s, idx) => (
-                            <div key={idx} className="text-xs text-[#D1D5DB] flex items-start gap-1.5">
-                              <span>•</span>
-                              <span>{s}</span>
-                            </div>
-                          ))}
                         </div>
                       )}
                     </div>

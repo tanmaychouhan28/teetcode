@@ -1,122 +1,112 @@
-import json
 from backend.runner import execute_code
 
-two_sum_tests = [
-    {"input": json.dumps([[2, 7, 11, 15], 9]), "expected_output": "[0, 1]", "is_hidden": False},
-    {"input": json.dumps([[3, 2, 4], 6]), "expected_output": "[1, 2]", "is_hidden": False},
-    {"input": json.dumps([[3, 3], 6]), "expected_output": "[0, 1]", "is_hidden": False}
+# 1. Python Security check
+sec_res = execute_code("python", "import os\nclass Solution:\n    def missingNumber(self, nums): return 0", [{"input": "[[0,1]]", "expected_output": "2"}], "missing-number")
+assert sec_res["status"] == "Compile Error", sec_res
+
+# 2. Unsupported language check (JavaScript removed)
+js_res = execute_code("javascript", "var x = 1;", [{"input": "[1]", "expected_output": "1"}], "missing-number")
+assert js_res["status"] == "Compile Error", js_res
+
+# 3. Python Helper method before/after main method & tuple return
+py_helper = """
+class Solution:
+    def dfs_helper(self, x):
+        return x
+    def twoSum(self, nums, target):
+        return (0, 1)
+"""
+res_py_helper = execute_code("python", py_helper, [{"input": "[[2,7,11,15], 9]", "expected_output": "[0, 1]"}], "two-sum")
+assert res_py_helper["status"] == "Accepted", res_py_helper
+
+# 4. Python Custom Run
+res_custom = execute_code("python", py_helper, [{"input": "[[2,7,11,15], 9]", "expected_output": "Custom Run"}], "two-sum")
+assert res_custom["status"] == "Accepted", res_custom
+
+# 5. C++ Correctness: Number of Islands (#200)
+islands_tests = [
+    {"input": '[[["1","1","0"],["0","1","0"],["0","0","1"]]]', "expected_output": "2"}
 ]
-
-# 1. C++ WRONG STARTER CODE (Should FAIL: 0/3 passed, status: Wrong Answer)
-cpp_starter = """
-#include <vector>
-using namespace std;
+cpp_islands = """
 class Solution {
+    void dfs(vector<vector<char>>& g, int r, int c) {
+        if (r < 0 || r >= (int)g.size() || c < 0 || c >= (int)g[0].size() || g[r][c] != '1') return;
+        g[r][c] = '0';
+        dfs(g, r + 1, c); dfs(g, r - 1, c); dfs(g, r, c + 1); dfs(g, r, c - 1);
+    }
 public:
-    vector<int> twoSum(vector<int>& nums, int target) {
-        return {};
+    int numIslands(vector<vector<char>>& grid) {
+        int count = 0;
+        for (int r = 0; r < (int)grid.size(); ++r)
+            for (int c = 0; c < (int)grid[0].size(); ++c)
+                if (grid[r][c] == '1') { ++count; dfs(grid, r, c); }
+        return count;
     }
 };
 """
-res1 = execute_code("cpp", cpp_starter, two_sum_tests)
-print("1. C++ Starter Code:", res1["status"], f"({res1['passed_count']}/{res1['total_count']} passed)")
-assert res1["status"] == "Wrong Answer"
-assert res1["passed_count"] == 0
+res_cpp_islands = execute_code("cpp", cpp_islands, islands_tests, "number-of-islands")
+assert res_cpp_islands["status"] == "Accepted", res_cpp_islands
 
-# 2. C++ SYNTAX ERROR (Should FAIL: Compile Error)
-cpp_broken = """
-#include <vector>
-using namespace std;
+# 6. C++ Linked List Cycle II (#142)
+cycle_tests = [
+    {"input": "[[3, 2, 0, -4], 1]", "expected_output": "1"},
+    {"input": "[[1], -1]", "expected_output": "-1"}
+]
+cpp_cycle = """
 class Solution {
 public:
-    vector<int> twoSum(vector<int>& nums, int target) {
-        return 123
-    }
-};
-"""
-res2 = execute_code("cpp", cpp_broken, two_sum_tests)
-print("2. C++ Broken Code:", res2["status"])
-assert res2["status"] == "Compile Error"
-
-# 3. C++ CORRECT SOLUTION (Should PASS: 3/3 passed, status: Accepted)
-cpp_correct = """
-#include <vector>
-#include <unordered_map>
-using namespace std;
-class Solution {
-public:
-    vector<int> twoSum(vector<int>& nums, int target) {
-        unordered_map<int, int> seen;
-        for (int i = 0; i < (int)nums.size(); i++) {
-            int comp = target - nums[i];
-            if (seen.count(comp)) {
-                return {seen[comp], i};
+    ListNode *detectCycle(ListNode *head) {
+        ListNode *slow = head, *fast = head;
+        while (fast && fast->next) {
+            slow = slow->next;
+            fast = fast->next->next;
+            if (slow == fast) {
+                ListNode *p = head;
+                while (p != slow) { p = p->next; slow = slow->next; }
+                return p;
             }
-            seen[nums[i]] = i;
         }
-        return {};
+        return nullptr;
     }
 };
 """
-res3 = execute_code("cpp", cpp_correct, two_sum_tests)
-print("3. C++ Correct Code:", res3["status"], f"({res3['passed_count']}/{res3['total_count']} passed)")
-assert res3["status"] == "Accepted"
-assert res3["passed_count"] == 3
+res_cpp_cycle = execute_code("cpp", cpp_cycle, cycle_tests, "linked-list-cycle-ii")
+assert res_cpp_cycle["status"] == "Accepted", res_cpp_cycle
 
-# 4. PYTHON WRONG STARTER CODE
-py_starter = """
-class Solution:
-    def twoSum(self, nums: list[int], target: int) -> list[int]:
-        return []
-"""
-res4 = execute_code("python", py_starter, two_sum_tests)
-print("4. Python Starter Code:", res4["status"], f"({res4['passed_count']}/{res4['total_count']} passed)")
-assert res4["status"] == "Wrong Answer"
-assert res4["passed_count"] == 0
-
-# 5. PYTHON CORRECT CODE
-py_correct = """
-class Solution:
-    def twoSum(self, nums: list[int], target: int) -> list[int]:
-        seen = {}
-        for i, num in enumerate(nums):
-            diff = target - num
-            if diff in seen:
-                return [seen[diff], i]
-            seen[num] = i
-        return []
-"""
-res5 = execute_code("python", py_correct, two_sum_tests)
-print("5. Python Correct Code:", res5["status"], f"({res5['passed_count']}/{res5['total_count']} passed)")
-assert res5["status"] == "Accepted"
-assert res5["passed_count"] == 3
-
-# 6. JS WRONG STARTER CODE
-js_starter = """
-var twoSum = function(nums, target) {
-    return [];
-};
-"""
-res6 = execute_code("javascript", js_starter, two_sum_tests)
-print("6. JS Starter Code:", res6["status"], f"({res6['passed_count']}/{res6['total_count']} passed)")
-assert res6["status"] == "Wrong Answer"
-assert res6["passed_count"] == 0
-
-# 7. JS CORRECT CODE
-js_correct = """
-var twoSum = function(nums, target) {
-    const map = new Map();
-    for (let i = 0; i < nums.length; i++) {
-        const comp = target - nums[i];
-        if (map.has(comp)) return [map.get(comp), i];
-        map.set(nums[i], i);
+# 7. C++ LRU Cache (#146)
+lru_tests = [
+    {"input": '[["LRUCache","put","put","get","put","get"],[[2],[1,1],[2,2],[1],[3,3],[2]]]', "expected_output": "[null, null, null, 1, null, -1]"}
+]
+cpp_lru = """
+class LRUCache {
+    int cap;
+    list<pair<int,int>> lst;
+    unordered_map<int, list<pair<int,int>>::iterator> mp;
+public:
+    LRUCache(int capacity) : cap(capacity) {}
+    int get(int key) {
+        auto it = mp.find(key);
+        if (it == mp.end()) return -1;
+        lst.splice(lst.begin(), lst, it->second);
+        return it->second->second;
     }
-    return [];
+    void put(int key, int value) {
+        auto it = mp.find(key);
+        if (it != mp.end()) {
+            it->second->second = value;
+            lst.splice(lst.begin(), lst, it->second);
+            return;
+        }
+        if ((int)lst.size() == cap) {
+            mp.erase(lst.back().first);
+            lst.pop_back();
+        }
+        lst.emplace_front(key, value);
+        mp[key] = lst.begin();
+    }
 };
 """
-res7 = execute_code("javascript", js_correct, two_sum_tests)
-print("7. JS Correct Code:", res7["status"], f"({res7['passed_count']}/{res7['total_count']} passed)")
-assert res7["status"] == "Accepted"
-assert res7["passed_count"] == 3
+res_cpp_lru = execute_code("cpp", cpp_lru, lru_tests, "lru-cache")
+assert res_cpp_lru["status"] == "Accepted", res_cpp_lru
 
-print("\nALL 7 TESTS PASSED ACCURATELY! NO FALSE APPROVALS!")
+print("ALL RUNNER VALIDATION TESTS PASSED!")

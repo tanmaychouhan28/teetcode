@@ -4,7 +4,7 @@ from typing import List, Optional
 from ..database import get_db
 from ..models import Note, User
 from ..schemas import NoteCreate, NoteUpdate
-from ..auth import get_current_user_optional
+from ..auth import get_current_user
 
 router = APIRouter(prefix="/api/notes", tags=["Notes"])
 
@@ -12,10 +12,9 @@ router = APIRouter(prefix="/api/notes", tags=["Notes"])
 def list_notes(
     topic: Optional[str] = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
-    user_id = current_user.id if current_user else 1
-    query = db.query(Note).filter(Note.user_id == user_id)
+    query = db.query(Note).filter(Note.user_id == current_user.id)
     if topic and topic.lower() != "all":
         query = query.filter(Note.topic.ilike(f"%{topic}%"))
     
@@ -36,11 +35,10 @@ def list_notes(
 def create_note(
     req: NoteCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
-    user_id = current_user.id if current_user else 1
     note = Note(
-        user_id=user_id,
+        user_id=current_user.id,
         topic=req.topic,
         title=req.title,
         content=req.content,
@@ -65,10 +63,9 @@ def update_note(
     note_id: int,
     req: NoteUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
-    user_id = current_user.id if current_user else 1
-    note = db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first()
+    note = db.query(Note).filter(Note.id == note_id, Note.user_id == current_user.id).first()
     if not note:
         raise HTTPException(status_code=404, detail="Note not found")
 
@@ -98,10 +95,9 @@ def update_note(
 def delete_note(
     note_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user_optional)
+    current_user: User = Depends(get_current_user)
 ):
-    user_id = current_user.id if current_user else 1
-    note = db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first()
+    note = db.query(Note).filter(Note.id == note_id, Note.user_id == current_user.id).first()
     if not note:
         raise HTTPException(status_code=404, detail="Note not found")
 

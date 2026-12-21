@@ -90,3 +90,122 @@ input:focus, textarea:focus, select:focus, button:focus-visible {
   outline: 1px solid #FFA116;
   outline-offset: -1px;
 }
+
+/* Premium section card hover sheen & elevation */
+.premium-section-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.32s ease,
+              box-shadow 0.32s ease,
+              background-color 0.32s ease;
+}
+
+.premium-section-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.045) 45%,
+    rgba(255, 255, 255, 0.015) 55%,
+    transparent 75%
+  );
+  transform: translateX(-110%);
+  transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.premium-section-card:hover::after {
+  transform: translateX(110%);
+}
+
+.premium-row {
+  position: relative;
+  transition: background-color 0.2s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.premium-row::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 2.5px;
+  border-radius: 0 2px 2px 0;
+  background: var(--row-accent, #FFA116);
+  opacity: 0;
+  transform: scaleY(0.4);
+  transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.premium-row:hover::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+/* Cursor-tracking spotlight surface */
+.spotlight-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.spotlight-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    240px circle at var(--mx, 50%) var(--my, 50%),
+    var(--spotlight-color, rgba(255, 255, 255, 0.04)),
+    transparent 60%
+  );
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.spotlight-card:hover::before {
+  opacity: 1;
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeSlideUp 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes fullScreenShine {
+  0% {
+    opacity: 0.12;
+    transform: scale(0.22);
+  }
+  48% {
+    opacity: 0.94;
+    transform: scale(1.75);
+  }
+  62% {
+    opacity: 0.92;
+    transform: scale(2.15);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+.animate-fullscreen-shine {
+  will-change: transform, opacity;
+  animation: fullScreenShine 0.62s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}

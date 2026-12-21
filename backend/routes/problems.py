@@ -11,15 +11,20 @@ router = APIRouter(prefix="/api/problems", tags=["Problems"])
 
 @router.get("", response_model=List[ProblemListItem])
 def list_problems(
+    company: Optional[str] = Query(None),
     topic: Optional[str] = Query(None),
     difficulty: Optional[str] = Query(None),
     status: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
-    sort: Optional[str] = Query("recommended"),
+    sort: Optional[str] = Query("section"),
+    deduplicate: bool = Query(False),
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional)
 ):
     query = db.query(Problem)
+
+    if company and company.lower() != "all":
+        query = query.filter(Problem.company.ilike(company))
 
     if difficulty and difficulty.lower() != "all":
         query = query.filter(Problem.difficulty.ilike(difficulty))
@@ -28,28 +33,52 @@ def list_problems(
         query = query.filter(Problem.topics.ilike(f"%{topic}%"))
 
     if search:
-        query = query.filter(
-            Problem.title.ilike(f"%{search}%") | 
-            Problem.description.ilike(f"%{search}%") |
-            Problem.topics.ilike(f"%{search}%")
-        )
+        s_clean = search.strip()
+        if s_clean.isdigit():
+            query = query.filter(
+                (Problem.leetcode_id == int(s_clean)) |
+                Problem.title.ilike(f"%{s_clean}%")
+            )
+        else:
+            query = query.filter(
+                Problem.title.ilike(f"%{s_clean}%") |
+                Problem.description.ilike(f"%{s_clean}%") |
+                Problem.topics.ilike(f"%{s_clean}%") |
+                Problem.company.ilike(f"%{s_clean}%")
+            )
 
-    problems = query.all()
+    problems = query.order_by(Problem.section_order.asc(), Problem.id.asc()).all()
 
-    # Get user submission history for status calculation
+    if deduplicate:
+        seen_lc_ids = set()
+        deduped = []
+        for p in problems:
+            if p.leetcode_id not in seen_lc_ids:
+                seen_lc_ids.add(p.leetcode_id)
+                deduped.append(p)
+        problems = deduped
+
+    # Get user submission history for status calculation (propagate across shared LeetCode IDs)
     solved_problem_ids = set()
     attempted_problem_ids = set()
+    solved_leetcode_ids = set()
+    attempted_leetcode_ids = set()
     if current_user:
+        id_to_lc = {p.id: p.leetcode_id for p in db.query(Problem.id, Problem.leetcode_id).all()}
         user_subs = db.query(Submission).filter(Submission.user_id == current_user.id).all()
         for sub in user_subs:
             attempted_problem_ids.add(sub.problem_id)
+            if sub.problem_id in id_to_lc:
+                attempted_leetcode_ids.add(id_to_lc[sub.problem_id])
             if sub.status == "Accepted":
                 solved_problem_ids.add(sub.problem_id)
+                if sub.problem_id in id_to_lc:
+                    solved_leetcode_ids.add(id_to_lc[sub.problem_id])
 
     results = []
     for p in problems:
-        is_solved = p.id in solved_problem_ids
-        is_attempted = p.id in attempted_problem_ids and not is_solved
+        is_solved = p.id in solved_problem_ids or p.leetcode_id in solved_leetcode_ids
+        is_attempted = (p.id in attempted_problem_ids or p.leetcode_id in attempted_leetcode_ids) and not is_solved
 
         if status == "solved" and not is_solved:
             continue
@@ -65,6 +94,9 @@ def list_problems(
 
         results.append(ProblemListItem(
             id=p.id,
+            leetcode_id=p.leetcode_id,
+            company=p.company,
+            section_order=p.section_order,
             slug=p.slug,
             title=p.title,
             difficulty=p.difficulty,
@@ -78,10 +110,9 @@ def list_problems(
     # Sorting
     if sort == "difficulty":
         diff_weight = {"Easy": 1, "Medium": 2, "Hard": 3}
-        results.sort(key=lambda x: diff_weight.get(x.difficulty, 2))
-    elif sort == "weak_topic":
-        # Prioritize Graph / DP topics if weakest
-        results.sort(key=lambda x: 0 if any(t in ["Graphs", "Dynamic Programming"] for t in x.topics) else 1)
+        results.sort(key=lambda x: (diff_weight.get(x.difficulty, 2), x.section_order))
+    elif sort == "leetcode_id":
+        results.sort(key=lambda x: x.leetcode_id)
     elif sort == "most_attempted":
         results.sort(key=lambda x: x.acceptance_rate, reverse=True)
 
@@ -90,7 +121,10 @@ def list_problems(
 @router.get("/{slug_or_id}", response_model=ProblemDetail)
 def get_problem(slug_or_id: str, db: Session = Depends(get_db)):
     if slug_or_id.isdigit():
-        problem = db.query(Problem).filter(Problem.id == int(slug_or_id)).first()
+        num = int(slug_or_id)
+        problem = db.query(Problem).filter(Problem.id == num).first()
+        if not problem:
+            problem = db.query(Problem).filter(Problem.leetcode_id == num).first()
     else:
         problem = db.query(Problem).filter(Problem.slug == slug_or_id).first()
 
@@ -104,6 +138,8 @@ def get_problem(slug_or_id: str, db: Session = Depends(get_db)):
 
     return ProblemDetail(
         id=problem.id,
+        leetcode_id=problem.leetcode_id,
+        company=problem.company,
         slug=problem.slug,
         title=problem.title,
         difficulty=problem.difficulty,

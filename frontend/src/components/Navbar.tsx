@@ -1,79 +1,87 @@
-import React from 'react';
-import { 
-  Menu, 
-  Zap, 
-  Sparkles, 
-  Terminal, 
-  Flame, 
-  Code2, 
-  Compass, 
-  GitFork, 
-  FileText, 
-  BotMessageSquare,
-  CheckCircle2,
-  ChevronDown,
-  User,
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Menu,
+  Flame,
+  User as UserIcon,
   LogOut,
   LogIn,
   Settings,
-  X
+  ChevronDown
 } from 'lucide-react';
 import { PageId } from './Sidebar';
 import { TeetCodeLogo } from './TeetCodeLogo';
 import { useAuth } from '../context/AuthContext';
+import { CompanyFilter, getCompanyTheme } from '../utils/companyTheme';
 
 interface NavbarProps {
   currentPage: PageId;
   onNavigate: (page: PageId) => void;
   onOpenMobileMenu: () => void;
-  onOpenPracticeModal: () => void;
   onOpenAuthModal: () => void;
-  socraticMode: boolean;
-  onToggleSocratic: () => void;
+  activeCompany?: CompanyFilter;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
   currentPage,
   onNavigate,
   onOpenMobileMenu,
-  onOpenPracticeModal,
   onOpenAuthModal,
-  socraticMode,
-  onToggleSocratic
+  activeCompany = 'All'
 }) => {
   const { user, isAuthenticated, logout } = useAuth();
-  const [profileDropdownOpen, setProfileDropdownOpen] = React.useState(false);
+  const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
 
-  const topNavLinks: { id: PageId; label: string; badge?: string }[] = [
-    { id: 'dashboard', label: 'Explore' },
-    { id: 'problems', label: 'Problems' },
-    { id: 'roadmap', label: 'Study Plan' },
-    { id: 'mock-interview', label: 'Interview', badge: 'Live' },
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setProfileDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const topNavLinks: { id: PageId; label: string }[] = [
     { id: 'notes', label: 'Notes' },
-    { id: 'progress', label: 'Analytics' },
   ];
 
+  const isThemedPage =
+    currentPage === 'problems' ||
+    (currentPage === 'workspace' && activeCompany !== 'All');
+  const activeTheme = isThemedPage
+    ? getCompanyTheme(activeCompany)
+    : getCompanyTheme('Amazon');
+
+  const accentIndicator = activeTheme.accentBg;
+
   return (
-    <header className="h-[50px] bg-[#1A1A1A] border-b border-[#333333] px-4 sm:px-6 flex items-center justify-between z-30 sticky top-0 text-[#EFF1F6] select-none">
-      {/* Left: Mobile Menu Trigger + Brand Logo + LeetCode-style Nav Links */}
-      <div className="flex items-center gap-4 lg:gap-7">
+    <header
+      className={`h-12 w-full bg-[#181818]/95 backdrop-blur border-b flex items-center z-30 sticky top-0 text-[#EFF1F6] select-none shrink-0 transition-colors duration-300 ${
+        isThemedPage ? activeTheme.navbarBorder : 'border-[#2D2D2D]'
+      }`}
+    >
+      <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 flex items-center justify-between">
+        {/* Left: Mobile Menu + Brand Logo (Home) + Core Nav */}
+        <div className="flex items-center gap-3 sm:gap-5">
         <button
           onClick={onOpenMobileMenu}
-          className="w-7 h-7 inline-flex items-center justify-center text-[#A1A1AA] hover:text-white rounded-md hover:bg-[#2A2A2A] lg:hidden transition-colors"
-          title="Toggle Navigation"
+          className="w-7 h-7 inline-flex items-center justify-center text-[#A1A1AA] hover:text-white rounded-md hover:bg-[#262626] lg:hidden transition-colors"
+          title="Menu"
         >
-          <Menu size={17} />
+          <Menu size={16} />
         </button>
 
-        {/* Brand Logo */}
-        <button 
-          onClick={() => onNavigate('dashboard')} 
-          className="flex items-center group cursor-pointer"
+        <button
+          onClick={() => onNavigate('dashboard')}
+          className="flex items-center cursor-pointer rounded-md px-1 py-0.5 hover:opacity-90 transition-opacity"
+          title="Companies Home"
         >
           <TeetCodeLogo size="sm" />
         </button>
 
-        {/* LeetCode Top Navigation Links */}
+        <span className="hidden lg:block h-4 w-px bg-[#2E2E2E]" />
+
         <nav className="hidden lg:flex items-center gap-1">
           {topNavLinks.map((item) => {
             const isActive = currentPage === item.id;
@@ -81,20 +89,15 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 key={item.id}
                 onClick={() => onNavigate(item.id)}
-                className={`h-[30px] px-3 rounded-md transition-all inline-flex items-center gap-1.5 relative text-[13px] font-medium leading-none ${
-                  isActive 
-                    ? 'text-white font-semibold bg-[#282828]' 
-                    : 'text-[#A1A1AA] hover:text-white hover:bg-[#242424]'
+                className={`h-7 px-3 rounded-md transition-all inline-flex items-center relative text-[13px] font-medium leading-none cursor-pointer ${
+                  isActive
+                    ? 'text-white font-semibold bg-[#252525]'
+                    : 'text-[#9CA3AF] hover:text-white hover:bg-[#222222]'
                 }`}
               >
                 <span>{item.label}</span>
-                {item.badge && (
-                  <span className="text-[9px] px-1 py-0.5 rounded bg-[#FFA116]/20 text-[#FFA116] font-mono font-bold leading-none">
-                    {item.badge}
-                  </span>
-                )}
                 {isActive && (
-                  <span className="absolute bottom-[-10px] left-3 right-3 h-[2px] bg-[#FFA116] rounded-full" />
+                  <span className={`absolute bottom-[-10px] left-2.5 right-2.5 h-[2px] rounded-full transition-colors duration-300 ${accentIndicator}`} />
                 )}
               </button>
             );
@@ -102,128 +105,77 @@ export const Navbar: React.FC<NavbarProps> = ({
         </nav>
       </div>
 
-      {/* Right Cluster: Streak Pill, Socratic AI Badge, Practice Set, IDE Link, User Profile */}
-      <div className="flex items-center gap-2 sm:gap-2.5">
-        {/* Socratic AI Mentor Status Pill */}
-        <button
-          onClick={onToggleSocratic}
-          title="Toggle Socratic Mode (Conceptual inquiries vs Direct algorithmic reveal)"
-          className={`h-7 inline-flex items-center gap-2 px-2.5 rounded-full text-[11px] font-mono border transition-all ${
-            socraticMode
-              ? 'bg-[#00B8A3]/10 border-[#00B8A3]/40 text-[#00B8A3] hover:bg-[#00B8A3]/20 shadow-[0_0_8px_rgba(0,184,163,0.15)]'
-              : 'bg-[#262626] border-[#3C3C3C] text-[#858585] hover:text-[#A1A1AA]'
-          }`}
-        >
-          <span className={`w-2 h-2 rounded-full ${socraticMode ? 'bg-[#00B8A3] animate-pulse' : 'bg-[#71717A]'}`}></span>
-          <span className="hidden sm:inline">
-            Socratic AI: <strong className="font-semibold text-white">{socraticMode ? 'ON' : 'OFF'}</strong>
-          </span>
-          <BotMessageSquare size={13} className="sm:hidden" />
-        </button>
-
-        {/* Practice Set Button */}
-        <button
-          onClick={onOpenPracticeModal}
-          className="hidden md:inline-flex h-7 items-center gap-1.5 px-3 rounded-md text-xs font-medium bg-[#282828] border border-[#3C3C3C] text-[#EFF1F6] hover:border-[#FFA116] hover:bg-[#323232] transition-colors leading-none"
-          title="Generate Targeted Practice Set based on weak areas"
-        >
-          <Zap size={13} className="text-[#FFA116]" />
-          <span>Practice Set</span>
-        </button>
-
-        {/* Daily Streak Pill */}
-        <div 
+      {/* Right: Compact Utility Cluster */}
+      <div className="flex items-center gap-2">
+        <div
           onClick={() => onNavigate('progress')}
-          className="cursor-pointer h-7 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-[#262626] border border-[#3C3C3C] hover:border-[#FFA116]/50 text-xs font-mono transition-colors leading-none"
-          title="Active Daily Streak"
+          className="cursor-pointer h-7 inline-flex items-center gap-1.5 px-2.5 rounded-md bg-[#222222] border border-[#303030] hover:border-[#FFA116]/50 text-xs font-mono transition-colors leading-none"
+          title={`${user?.streak ?? 0} day streak — View Profile`}
         >
-          <Flame size={14} className="text-[#FFA116] fill-[#FFA116]/20" />
-          <span className="font-bold text-[#FFA116]">{user?.streak || 14}</span>
-          <span className="text-[10px] text-[#858585] hidden sm:inline font-mono">DAYS</span>
+          <Flame size={13} className="text-[#FFA116] fill-[#FFA116]/20" />
+          <span className="font-bold text-[#FFA116] tabular-nums">{user?.streak ?? 0}</span>
         </div>
 
-        {/* Quick Problem Workspace CTA */}
-        <button
-          onClick={() => onNavigate('workspace')}
-          className="h-7 inline-flex items-center gap-1.5 px-3 rounded-md bg-[#FFA116] text-black font-semibold text-xs hover:bg-[#FFB03A] active:bg-[#E58F0C] transition-colors shadow-sm leading-none"
-        >
-          <Terminal size={13} />
-          <span className="hidden sm:inline">Solve in IDE</span>
-          <span className="sm:hidden">IDE</span>
-        </button>
-
-        {/* Settings Shortcut Button */}
-        <button
-          onClick={() => onNavigate('settings')}
-          title="Settings & Preferences"
-          className={`w-7 h-7 inline-flex items-center justify-center rounded-md text-[#A1A1AA] hover:text-white hover:bg-[#282828] transition-colors ${
-            currentPage === 'settings' ? 'text-[#FFA116] bg-[#282828]' : ''
-          }`}
-        >
-          <Settings size={14} />
-        </button>
-
-        {/* User Avatar & Menu / Sign In CTA */}
-        <div className="relative">
+        <div className="relative" ref={dropdownRef}>
           {isAuthenticated && user ? (
             <button
               onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
-              className="w-7 h-7 rounded-full bg-[#2CBB5D] text-black font-bold text-xs inline-flex items-center justify-center border border-[#3C3C3C] hover:ring-2 hover:ring-[#FFA116] transition-all cursor-pointer leading-none"
-              title={`Logged in as ${user.full_name}`}
+              className={`h-7 pl-1 pr-2 rounded-full bg-[#222222] border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                currentPage === 'progress' || profileDropdownOpen
+                  ? 'border-[#FFA116]/60 bg-[#282828]'
+                  : 'border-[#333333] hover:border-[#4A4A4A]'
+              }`}
+              title={`Account: ${user.username}`}
             >
-              {user.full_name.charAt(0).toUpperCase()}
+              <span className="w-5 h-5 rounded-full bg-[#2CBB5D] text-black font-bold text-[11px] inline-flex items-center justify-center leading-none">
+                {user.full_name.charAt(0).toUpperCase()}
+              </span>
+              <span className="hidden sm:inline text-xs font-medium text-[#E5E7EB] max-w-[90px] truncate">
+                {user.username}
+              </span>
+              <ChevronDown size={12} className="text-[#858585]" />
             </button>
           ) : (
             <button
               onClick={onOpenAuthModal}
-              className="h-7 inline-flex items-center gap-1.5 px-3 rounded-md bg-[#282828] hover:bg-[#323232] border border-[#3C3C3C] hover:border-[#FFA116]/60 text-[#EFF1F6] hover:text-white text-xs font-semibold transition-colors leading-none"
-              title="Sign In or use 1-click Demo Account"
+              className="h-7 inline-flex items-center gap-1.5 px-3 rounded-md bg-[#242424] hover:bg-[#2E2E2E] border border-[#333333] text-[#EFF1F6] text-xs font-semibold transition-colors leading-none cursor-pointer"
             >
               <LogIn size={13} className="text-[#FFA116]" />
               <span>Sign In</span>
             </button>
           )}
 
-          {/* Profile Dropdown */}
           {profileDropdownOpen && isAuthenticated && user && (
-            <div 
-              className="absolute right-0 mt-2 w-48 bg-[#262626] border border-[#3C3C3C] rounded-lg shadow-2xl py-1 z-50 text-xs font-sans"
-              onMouseLeave={() => setProfileDropdownOpen(false)}
-            >
-              <div className="px-3 py-2 border-b border-[#333333]">
+            <div className="absolute right-0 mt-2 w-48 bg-[#222222] border border-[#353535] rounded-xl shadow-2xl py-1.5 z-50 text-xs font-sans">
+              <div className="px-3 py-2 border-b border-[#303030]">
                 <div className="font-semibold text-white truncate">{user.full_name}</div>
                 <div className="text-[11px] font-mono text-[#858585] truncate">@{user.username}</div>
               </div>
               <button
                 onClick={() => { onNavigate('progress'); setProfileDropdownOpen(false); }}
-                className="w-full text-left px-3 py-2 hover:bg-[#333333] text-[#EFF1F6] flex items-center gap-2"
+                className="w-full text-left px-3 py-2 hover:bg-[#2C2C2C] text-[#EFF1F6] flex items-center gap-2 cursor-pointer"
               >
-                <CheckCircle2 size={13} className="text-[#00B8A3]" />
-                <span>My Progress & Solved</span>
-              </button>
-              <button
-                onClick={() => { onNavigate('notes'); setProfileDropdownOpen(false); }}
-                className="w-full text-left px-3 py-2 hover:bg-[#333333] text-[#EFF1F6] flex items-center gap-2"
-              >
-                <FileText size={13} className="text-[#FFA116]" />
-                <span>My Notes</span>
+                <UserIcon size={13} className="text-[#00B8A3]" />
+                <span>Profile & Graphs</span>
               </button>
               <button
                 onClick={() => { onNavigate('settings'); setProfileDropdownOpen(false); }}
-                className="w-full text-left px-3 py-2 hover:bg-[#333333] text-[#EFF1F6] flex items-center gap-2"
+                className="w-full text-left px-3 py-2 hover:bg-[#2C2C2C] text-[#EFF1F6] flex items-center gap-2 cursor-pointer"
               >
-                <span>Preferences</span>
+                <Settings size={13} className="text-[#A1A1AA]" />
+                <span>Editor Settings</span>
               </button>
-              <div className="border-t border-[#333333] my-1"></div>
+              <div className="border-t border-[#303030] my-1"></div>
               <button
                 onClick={() => { logout(); setProfileDropdownOpen(false); }}
-                className="w-full text-left px-3 py-2 hover:bg-[#333333] text-[#FF375F] flex items-center gap-2"
+                className="w-full text-left px-3 py-2 hover:bg-[#2C2C2C] text-[#FF375F] flex items-center gap-2 cursor-pointer"
               >
                 <LogOut size={13} />
                 <span>Sign Out</span>
               </button>
             </div>
           )}
+        </div>
         </div>
       </div>
     </header>

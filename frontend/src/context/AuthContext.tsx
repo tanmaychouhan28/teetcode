@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { User } from '../types';
 import { api } from '../services/api';
+import { idStore } from '../utils/idStore';
 
 interface AuthContextType {
   user: User | null;
@@ -10,90 +11,83 @@ interface AuthContextType {
   register: (username: string, email: string, pass: string, fullName?: string) => Promise<boolean>;
   logout: () => void;
   setDemoUser: () => Promise<void>;
+  refreshUser: () => Promise<void>;
 }
-
-const DEFAULT_USER: User = {
-  id: 1,
-  email: 'tanmay@example.com',
-  username: 'tanmay',
-  full_name: 'Tanmay Chouhan',
-  streak: 14,
-  created_at: new Date().toISOString()
-};
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(DEFAULT_USER);
+  const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  useEffect(() => {
-    const checkAuth = async () => {
-      const token = localStorage.getItem('teetcode_token') || localStorage.getItem('dsa_coach_token');
-      if (token) {
-        try {
-          const profile = await api.getMe();
-          setUser(profile);
-        } catch {
-          setUser(DEFAULT_USER);
-        }
-      } else {
-        setUser(DEFAULT_USER);
-      }
-      setIsLoading(false);
-    };
-    checkAuth();
+  const refreshUser = useCallback(async () => {
+    idStore.clearSavedIds();
+    const token = idStore.getActiveToken();
+    if (!token) {
+      setUser(null);
+      return;
+    }
+    try {
+      const profile = await api.getMe();
+      setUser(profile);
+    } catch {
+      idStore.clearActiveToken();
+      setUser(null);
+    }
   }, []);
 
+  useEffect(() => {
+    const init = async () => {
+      setIsLoading(true);
+      await refreshUser();
+      setIsLoading(false);
+    };
+    init();
+  }, [refreshUser]);
+
   const login = async (username_or_email: string, pass: string): Promise<boolean> => {
-    setIsLoading(true);
-    try {
-      const res = await api.login(username_or_email, pass);
-      localStorage.setItem('teetcode_token', res.access_token);
-      setUser(res.user);
-      setIsLoading(false);
-      return true;
-    } catch (err) {
-      setIsLoading(false);
-      throw err;
-    }
+    const res = await api.login(username_or_email, pass);
+    idStore.clearSavedIds();
+    idStore.setActiveToken(res.access_token);
+    setUser(res.user);
+    return true;
   };
 
   const register = async (username: string, email: string, pass: string, fullName?: string): Promise<boolean> => {
-    setIsLoading(true);
-    try {
-      const res = await api.register(username, email, pass, fullName);
-      localStorage.setItem('teetcode_token', res.access_token);
-      setUser(res.user);
-      setIsLoading(false);
-      return true;
-    } catch (err) {
-      setIsLoading(false);
-      throw err;
-    }
+    const res = await api.register(username, email, pass, fullName);
+    idStore.clearSavedIds();
+    idStore.setActiveToken(res.access_token);
+    setUser(res.user);
+    return true;
   };
 
   const logout = () => {
-    localStorage.removeItem('teetcode_token');
-    localStorage.removeItem('dsa_coach_token');
+    void api.logout();
+    idStore.clearSavedIds();
+    idStore.clearActiveToken();
     setUser(null);
   };
 
   const setDemoUser = async () => {
-    setIsLoading(true);
-    try {
-      const res = await api.demoLogin();
-      localStorage.setItem('teetcode_token', res.access_token);
-      setUser(res.user);
-    } catch {
-      setUser(DEFAULT_USER);
-    } finally {
-      setIsLoading(false);
-    }
+    const res = await api.demoLogin();
+    idStore.clearSavedIds();
+    idStore.setActiveToken(res.access_token);
+    setUser(res.user);
   };
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated: !!user, isLoading, login, register, logout, setDemoUser }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        isAuthenticated: !!user,
+        isLoading,
+        login,
+        register,
+        logout,
+        setDemoUser,
+        refreshUser
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

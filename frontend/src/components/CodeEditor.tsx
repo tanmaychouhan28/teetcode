@@ -6,13 +6,15 @@ interface CodeEditorProps {
   onChange: (val: string) => void;
   language: string;
   fontSize?: number;
+  tabSize?: number;
 }
 
 export const CodeEditor: React.FC<CodeEditorProps> = ({
   value,
   onChange,
   language,
-  fontSize = 13
+  fontSize = 13,
+  tabSize = 4
 }) => {
   const getMonacoLanguage = (lang: string) => {
     switch (lang.toLowerCase()) {
@@ -22,17 +24,14 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       case 'python':
       case 'py':
         return 'python';
-      case 'javascript':
-      case 'js':
-        return 'javascript';
       case 'java':
         return 'java';
       default:
-        return 'cpp';
+        return 'python';
     }
   };
 
-  const handleEditorDidMount: OnMount = (editor, monaco) => {
+  const handleEditorDidMount: OnMount = (_editor, monaco) => {
     monaco.editor.defineTheme('teetcode-dark', {
       base: 'vs-dark',
       inherit: true,
@@ -75,7 +74,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
           minimap: { enabled: false },
           scrollBeyondLastLine: false,
           automaticLayout: true,
-          tabSize: 4,
+          tabSize: tabSize,
           lineNumbers: 'on',
           renderLineHighlight: 'line',
           padding: { top: 12, bottom: 12 },

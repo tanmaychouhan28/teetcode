@@ -13,10 +13,14 @@ frontend/dist/
 frontend/.vite/
 *.local
 
-# Environment
+# Environment & Private Data
 .env
 .env.*
 !.env.example
+*.db
+*.sqlite
+*.sqlite3
+*.tsbuildinfo
 
 # Logs
 *.log

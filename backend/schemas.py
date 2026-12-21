@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from typing import List, Optional, Dict, Any
 from datetime import datetime
 
@@ -32,6 +32,9 @@ class TokenResponse(BaseModel):
 # Problem Schemas
 class ProblemListItem(BaseModel):
     id: int
+    leetcode_id: int
+    company: str
+    section_order: int = 0
     slug: str
     title: str
     difficulty: str
@@ -43,6 +46,8 @@ class ProblemListItem(BaseModel):
 
 class ProblemDetail(BaseModel):
     id: int
+    leetcode_id: int
+    company: str
     slug: str
     title: str
     difficulty: str
@@ -61,9 +66,9 @@ class ProblemDetail(BaseModel):
 # Code Execution Schemas
 class CodeRunRequest(BaseModel):
     problem_id: int
-    language: str # python, javascript, cpp, java
-    code: str
-    custom_testcase: Optional[str] = None
+    language: str # python, cpp, java
+    code: str = Field(..., max_length=50000)
+    custom_testcase: Optional[str] = Field(default=None, max_length=10000)
 
 class TestCaseResult(BaseModel):
     input: str
@@ -83,76 +88,11 @@ class CodeRunResponse(BaseModel):
     stdout: Optional[str] = None
     stderr: Optional[str] = None
 
-# Submission & AI Review Schemas
+# Submission Schemas
 class SubmissionCreate(BaseModel):
     problem_id: int
     language: str
-    code: str
-
-class CodeQualityScore(BaseModel):
-    readability: str
-    variable_naming: str
-    unnecessary_operations: str
-    edge_cases: str
-    code_structure: str
-
-class AIReviewResponse(BaseModel):
-    correctness: str
-    mistake_detection: Optional[str] = None
-    time_complexity: str
-    space_complexity: str
-    time_complexity_optimal: str
-    space_complexity_optimal: str
-    code_quality: CodeQualityScore
-    overall_summary: str
-    recommendations: List[str]
-
-# AI Coaching Chat Schemas
-class AICoachMessage(BaseModel):
-    role: str # user or assistant
-    content: str
-
-class AICoachChatRequest(BaseModel):
-    problem_id: int
-    code: Optional[str] = ""
-    language: Optional[str] = "python"
-    messages: List[AICoachMessage]
-    action_type: Optional[str] = "chat" # chat, hint, explain_concept, check_approach, find_mistake, explain_complexity, show_solution
-    hint_level: Optional[int] = 1 # 1 to 5
-    socratic_mode: Optional[bool] = True
-    api_key: Optional[str] = None
-
-class AICoachChatResponse(BaseModel):
-    reply: str
-    hint_level_provided: Optional[int] = None
-    suggested_questions: Optional[List[str]] = []
-    concept_breakdown: Optional[Dict[str, str]] = None
-
-# Mock Interview Schemas
-class MockInterviewStartRequest(BaseModel):
-    company_type: str = "Top Tech / FAANG"
-    difficulty: str = "Medium"
-    topic: str = "Graphs"
-    duration_minutes: int = 45
-
-class MockInterviewStepRequest(BaseModel):
-    interview_id: int
-    step: int # 1: Approach, 2: Complexity, 3: Code, 4: Followup
-    user_input: str
-    code: Optional[str] = None
-    language: Optional[str] = "python"
-    api_key: Optional[str] = None
-
-class MockInterviewReport(BaseModel):
-    problem_solving: str
-    communication: str
-    algorithm_choice: str
-    code_quality: str
-    complexity_analysis: str
-    edge_cases: str
-    strengths: List[str]
-    areas_for_improvement: List[str]
-    verdict: str
+    code: str = Field(..., max_length=50000)
 
 # Practice Generation
 class PracticeGenerateRequest(BaseModel):

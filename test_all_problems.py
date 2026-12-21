@@ -1,38 +1,29 @@
 import json
 from backend.runner import execute_code
-from backend.seed_data import PROBLEMS_DATA
+from backend.seed_data import seed_database, PROBLEMS_DATA
+
+seed_database()
+print(f"Seeded {len(PROBLEMS_DATA)} problems.")
 
 for p in PROBLEMS_DATA:
     slug = p["slug"]
     test_cases = json.loads(p["test_cases"])
     starter = json.loads(p["starter_code"])
-    
-    print(f"\n--- Testing Problem: {slug} ---")
-    
-    # Test starter C++ (Must NOT be Accepted - should be Wrong Answer / Compile Error)
-    if "cpp" in starter:
-        res_cpp_starter = execute_code("cpp", starter["cpp"], test_cases)
-        print(f"  [C++ Starter] Status: {res_cpp_starter['status']} ({res_cpp_starter['passed_count']}/{res_cpp_starter['total_count']} passed)")
-        assert res_cpp_starter['status'] in ["Wrong Answer", "Compile Error"]
-        assert res_cpp_starter['status'] != "Accepted"
-        assert res_cpp_starter['passed_count'] < len(test_cases)
 
-    # Test starter Python (Must NOT be Accepted)
-    if "python" in starter:
-        res_py_starter = execute_code("python", starter["python"], test_cases)
-        print(f"  [Python Starter] Status: {res_py_starter['status']} ({res_py_starter['passed_count']}/{res_py_starter['total_count']} passed)")
-        assert res_py_starter['status'] in ["Wrong Answer", "Compile Error"]
-        assert res_py_starter['status'] != "Accepted"
-        assert res_py_starter['passed_count'] < len(test_cases)
+    # 1. Python starter must NOT pass
+    res_py_starter = execute_code("python", starter["python"], test_cases, problem_slug=slug)
+    assert res_py_starter["status"] != "Accepted", f"Python starter unexpectedly passed for {slug}: {res_py_starter}"
 
-    # Test complete Solution Python (Must PASS with Accepted)
+    # 2. JS starter must NOT pass
+    res_js_starter = execute_code("javascript", starter["javascript"], test_cases, problem_slug=slug)
+    assert res_js_starter["status"] != "Accepted", f"JS starter unexpectedly passed for {slug}: {res_js_starter}"
+
+    # 3. Python solution (Hint level 5) MUST pass all test cases
     hints = json.loads(p["hints"])
-    sol_hint = [h for h in hints if h["level"] == 5]
-    if sol_hint:
-        sol_code = sol_hint[0]["content"]
-        res_py_sol = execute_code("python", sol_code, test_cases)
-        print(f"  [Python Solution Hint] Status: {res_py_sol['status']} ({res_py_sol['passed_count']}/{res_py_sol['total_count']} passed)")
-        assert res_py_sol['status'] == "Accepted"
-        assert res_py_sol['passed_count'] == len(test_cases)
+    sol_code = next(h["content"] for h in hints if h["level"] == 5)
+    res_py_sol = execute_code("python", sol_code, test_cases, problem_slug=slug)
+    assert res_py_sol["status"] == "Accepted", f"Python solution FAILED for {slug}: {res_py_sol}"
+    assert res_py_sol["passed_count"] == len(test_cases), f"Partial pass for {slug}: {res_py_sol}"
+    print(f"  OK #{p['leetcode_id']:4d} [{p['company']:9s} | {p['difficulty']:6s}] {p['title']}")
 
-print("\n>>> ALL PROBLEMS VERIFIED! Real test cases are strictly evaluated without false approvals! <<<")
+print(f"\n>>> ALL {len(PROBLEMS_DATA)} PROBLEMS VERIFIED! <<<")

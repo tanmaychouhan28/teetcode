@@ -8,20 +8,15 @@ import tempfile
 import shutil
 from typing import Dict, Any, List, Tuple
 
-try:
-    import psutil
-    HAS_PSUTIL = True
-except ImportError:
-    HAS_PSUTIL = False
-
 FORBIDDEN_PYTHON_MODULES = {
-    'os', 'sys', 'subprocess', 'shutil', 'socket', 'urllib', 'requests', 
-    'http', 'asyncio', 'multiprocessing', 'threading', 'posix', 'nt', 
+    'os', 'sys', 'subprocess', 'shutil', 'socket', 'urllib', 'requests',
+    'http', 'asyncio', 'multiprocessing', 'threading', 'posix', 'nt',
     'pty', 'ctypes', 'builtin_secrets', 'pickle', 'shelve', 'dbm'
 }
 
 FORBIDDEN_BUILTIN_CALLS = {'eval', 'exec', 'open', 'compile', '__import__'}
 FORBIDDEN_ATTRS = {'__builtins__', '__subclasses__', '__globals__', '__base__', '__bases__'}
+
 
 def validate_python_code_safety(code: str) -> Tuple[bool, str]:
     try:
@@ -48,41 +43,47 @@ def validate_python_code_safety(code: str) -> Tuple[bool, str]:
                 return False, f"Security Violation: Access to attribute '{node.attr}' is restricted."
     return True, ""
 
-def get_process_memory_kb(proc: subprocess.Popen) -> float:
-    if HAS_PSUTIL and proc and proc.pid:
-        try:
-            p = psutil.Process(proc.pid)
-            return float(p.memory_info().rss) / 1024.0
-        except Exception:
-            pass
-    return 14500.0
 
-def execute_python_sandboxed(code: str, test_cases: List[Dict[str, Any]], timeout_seconds: float = 3.0) -> Dict[str, Any]:
+def _error_result(status: str, test_cases: List[Dict[str, Any]], err_msg: str, exec_ms: float = 0.0, mem_kb: float = 0.0, stdout: str = "") -> Dict[str, Any]:
+    return {
+        "status": status,
+        "passed_count": 0,
+        "total_count": len(test_cases),
+        "execution_time_ms": exec_ms,
+        "memory_kb": mem_kb,
+        "results": [{
+            "input": tc.get("input", ""),
+            "expected_output": str(tc.get("expected_output", "")),
+            "actual_output": "",
+            "passed": False,
+            "execution_time_ms": 0.0,
+            "error": err_msg
+        } for tc in test_cases],
+        "stdout": stdout,
+        "stderr": err_msg
+    }
+
+
+def execute_python_sandboxed(
+    code: str,
+    test_cases: List[Dict[str, Any]],
+    timeout_seconds: float = 4.0,
+    problem_slug: str = ""
+) -> Dict[str, Any]:
     safe, err = validate_python_code_safety(code)
     if not safe:
-        return {
-            "status": "Compile Error",
-            "passed_count": 0,
-            "total_count": len(test_cases),
-            "execution_time_ms": 0.0,
-            "memory_kb": 0.0,
-            "results": [{
-                "input": tc.get("input", ""),
-                "expected_output": str(tc.get("expected_output", "")),
-                "actual_output": "",
-                "passed": False,
-                "execution_time_ms": 0.0,
-                "error": err
-            } for tc in test_cases],
-            "stderr": err
-        }
+        return _error_result("Compile Error", test_cases, err)
 
     harness_code = f"""
 import json
 import time
 import sys
+from collections import deque, defaultdict, Counter
+import heapq
+import math
+import bisect
+from typing import List, Optional, Dict, Tuple, Set
 
-# Definition for singly-linked list.
 class ListNode:
     def __init__(self, val=0, next=None):
         self.val = val
@@ -101,12 +102,13 @@ def build_list(vals):
 def list_to_array(node):
     res = []
     curr = node
-    while curr:
+    steps = 0
+    while curr and steps < 10000:
         res.append(curr.val)
         curr = curr.next
+        steps += 1
     return res
 
-# Definition for a binary tree node.
 class TreeNode:
     def __init__(self, val=0, left=None, right=None):
         self.val = val
@@ -116,123 +118,368 @@ class TreeNode:
 def build_tree_from_list(lst):
     if not lst:
         return None
-    nodes = [TreeNode(val) if val is not None else None for val in lst]
-    kids = nodes[::-1]
-    root = kids.pop()
-    for node in nodes:
-        if node:
-            if kids: node.left = kids.pop()
-            if kids: node.right = kids.pop()
+    root = TreeNode(lst[0])
+    q = deque([root])
+    i = 1
+    while q and i < len(lst):
+        node = q.popleft()
+        if i < len(lst) and lst[i] is not None:
+            node.left = TreeNode(lst[i])
+            q.append(node.left)
+        i += 1
+        if i < len(lst) and lst[i] is not None:
+            node.right = TreeNode(lst[i])
+            q.append(node.right)
+        i += 1
     return root
+
+def find_tree_node(root, target_val):
+    if not root:
+        return None
+    if root.val == target_val:
+        return root
+    return find_tree_node(root.left, target_val) or find_tree_node(root.right, target_val)
+
+def tree_to_list(root):
+    if not root:
+        return []
+    out = []
+    q = deque([root])
+    while q:
+        node = q.popleft()
+        if node is None:
+            out.append(None)
+        else:
+            out.append(node.val)
+            q.append(node.left)
+            q.append(node.right)
+    while out and out[-1] is None:
+        out.pop()
+    return out
+
+class Node:
+    def __init__(self, val=0, neighbors=None):
+        self.val = val
+        self.neighbors = neighbors if neighbors is not None else []
+
+def build_graph(adj_list):
+    if not adj_list:
+        return None, set()
+    nodes = [Node(i + 1) for i in range(len(adj_list))]
+    for i, nbrs in enumerate(adj_list):
+        nodes[i].neighbors = [nodes[v - 1] for v in nbrs]
+    return nodes[0], set(nodes)
+
+def graph_to_adj(cloned_root, orig_nodes):
+    if not orig_nodes:
+        return [] if cloned_root is None else "invalid_non_empty_clone"
+    if cloned_root is None:
+        return "invalid_null_clone"
+    visited = {{}}
+    q = deque([cloned_root])
+    while q:
+        cur = q.popleft()
+        if cur in orig_nodes:
+            return "shallow_copy_detected"
+        if cur.val in visited:
+            continue
+        visited[cur.val] = [n.val for n in cur.neighbors]
+        for n in cur.neighbors:
+            if n not in orig_nodes and n.val not in visited:
+                q.append(n)
+    return [visited.get(i, []) for i in range(1, len(orig_nodes) + 1)]
 
 # User code definition
 {code}
 
-# Test execution harness
-results = []
+PROBLEM_SLUG = {repr(problem_slug.lower())}
+BASE_SLUG = PROBLEM_SLUG[:-7] if PROBLEM_SLUG.endswith("-google") else (PROBLEM_SLUG[:-6] if PROBLEM_SLUG.endswith("-adobe") else PROBLEM_SLUG)
 raw_test_cases = json.loads({repr(json.dumps(test_cases))})
+results = []
+
+def _norm_val(v):
+    if isinstance(v, tuple):
+        return [_norm_val(x) for x in v]
+    if isinstance(v, list):
+        return [_norm_val(x) for x in v]
+    if isinstance(v, dict):
+        return {{k: _norm_val(val) for k, val in v.items()}}
+    return v
+
+def _vals_equal(a, b):
+    if isinstance(a, bool) or isinstance(b, bool):
+        return isinstance(a, bool) and isinstance(b, bool) and a == b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(float(a) - float(b)) < 1e-5
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_vals_equal(x, y) for x, y in zip(a, b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_vals_equal(a[k], b[k]) for k in a)
+    return a == b
+
+def compare_outputs(slug, call_result, expected_out, args):
+    exp_str = str(expected_out).strip()
+    if exp_str == "Custom Run":
+        return True
+
+    call_result = _norm_val(call_result)
+
+    if slug == "longest-palindromic-substring":
+        s = args[0] if args else ""
+        if not isinstance(call_result, str):
+            return False
+        return call_result == call_result[::-1] and call_result in s and len(call_result) == len(exp_str)
+
+    if slug == "reorganize-string":
+        s = args[0] if args else ""
+        if exp_str == "":
+            return call_result == ""
+        if not isinstance(call_result, str):
+            return False
+        if sorted(call_result) != sorted(s):
+            return False
+        return all(call_result[i] != call_result[i + 1] for i in range(len(call_result) - 1))
+
+    if slug == "group-anagrams":
+        try:
+            exp_val = json.loads(exp_str)
+            if isinstance(call_result, list) and isinstance(exp_val, list):
+                norm_act = sorted([sorted(g) for g in call_result])
+                norm_exp = sorted([sorted(g) for g in exp_val])
+                return norm_act == norm_exp
+        except Exception:
+            return False
+
+    if slug == "find-the-shortest-superstring":
+        words = args[0] if args else []
+        if not isinstance(call_result, str):
+            return False
+        return len(call_result) == len(exp_str) and all(w in call_result for w in words)
+
+    if slug == "wiggle-sort-ii":
+        orig = args[0] if args else []
+        if not isinstance(call_result, list) or sorted(call_result) != sorted(orig):
+            return False
+        for i in range(len(call_result) - 1):
+            if i % 2 == 0 and not (call_result[i] < call_result[i + 1]):
+                return False
+            if i % 2 == 1 and not (call_result[i] > call_result[i + 1]):
+                return False
+        return True
+
+    if slug == "subsets":
+        try:
+            exp_val = json.loads(exp_str)
+            if isinstance(call_result, list) and isinstance(exp_val, list):
+                return sorted([sorted(x) for x in call_result]) == sorted([sorted(x) for x in exp_val])
+        except Exception:
+            return False
+
+    if slug in ("generate-parentheses", "all-nodes-distance-k-in-binary-tree", "find-good-days-to-rob-the-bank", "palindrome-partitioning", "minimum-index-sum-of-two-lists", "remove-element"):
+        try:
+            exp_val = json.loads(exp_str)
+            if isinstance(call_result, list) and isinstance(exp_val, list):
+                return sorted(call_result) == sorted(exp_val)
+        except Exception:
+            return False
+
+    if isinstance(call_result, bool):
+        return str(call_result).lower() == exp_str.lower()
+
+    if call_result is None:
+        return exp_str.lower() in ("null", "none")
+
+    if isinstance(call_result, float) or ("." in exp_str and not exp_str.startswith("[") and not exp_str.startswith("{{")):
+        try:
+            return abs(float(call_result) - float(exp_str)) < 1e-5
+        except Exception:
+            pass
+
+    if str(call_result).strip() == exp_str:
+        return True
+
+    try:
+        if json.dumps(call_result) == exp_str:
+            return True
+    except Exception:
+        pass
+
+    try:
+        parsed_exp = json.loads(exp_str)
+        if _vals_equal(call_result, parsed_exp):
+            return True
+    except Exception:
+        pass
+
+    return False
 
 for tc in raw_test_cases:
     tc_input_raw = tc.get("input", "")
     expected_out = tc.get("expected_output", "")
     t_start = time.perf_counter()
     try:
+        args = json.loads(tc_input_raw)
+        if not isinstance(args, list):
+            args = [args]
+
         call_result = None
-        func_called = False
-        
-        args = []
-        kwargs = {{}}
-        
-        try:
-            parsed_input = json.loads(tc_input_raw)
-            if isinstance(parsed_input, dict):
-                kwargs = parsed_input
-            elif isinstance(parsed_input, list):
-                args = parsed_input
+
+        # Class design problems
+        if BASE_SLUG in (
+            "lru-cache",
+            "find-median-from-data-stream",
+            "logger-rate-limiter",
+            "design-a-stack-with-increment-operation",
+            "design-hit-counter",
+            "design-file-system",
+            "online-election",
+        ):
+            ops, op_args = args[0], args[1]
+            cls_name = ops[0]
+            cls = globals()[cls_name]
+            obj = cls(*op_args[0])
+            out_seq = [None]
+            for op, arg in zip(ops[1:], op_args[1:]):
+                out_seq.append(getattr(obj, op)(*arg))
+            call_result = out_seq
+
+        else:
+            sol_cls = globals()['Solution']
+            sol_instance = sol_cls()
+            def_methods = [
+                name for name, val in sol_cls.__dict__.items()
+                if not name.startswith('_') and callable(val)
+            ]
+            if not def_methods:
+                def_methods = [m for m in dir(sol_instance) if not m.startswith('_') and callable(getattr(sol_instance, m))]
+            chosen_name = def_methods[0]
+            if len(def_methods) > 1:
+                for mname in def_methods:
+                    fn = getattr(sol_cls, mname, None)
+                    code_obj = getattr(fn, '__code__', None)
+                    if code_obj is not None and (code_obj.co_argcount - 1) == len(args):
+                        chosen_name = mname
+                        break
+            method = getattr(sol_instance, chosen_name)
+
+            if BASE_SLUG in ("remove-duplicates-from-sorted-array", "remove-element"):
+                nums = list(args[0])
+                k = method(nums, *args[1:])
+                call_result = nums[:k] if isinstance(k, int) and k >= 0 else []
+
+            elif BASE_SLUG == "merge-sorted-array":
+                nums1 = list(args[0])
+                method(nums1, args[1], list(args[2]), args[3])
+                call_result = nums1
+
+            elif BASE_SLUG in ("next-permutation", "move-zeroes", "sort-colors", "wiggle-sort-ii"):
+                nums = list(args[0])
+                method(nums)
+                call_result = nums
+
+            elif BASE_SLUG == "rotate-image":
+                matrix = [list(r) for r in args[0]]
+                method(matrix)
+                call_result = matrix
+
+            elif BASE_SLUG == "merge-two-sorted-lists":
+                res_node = method(build_list(args[0]), build_list(args[1]))
+                call_result = list_to_array(res_node)
+
+            elif BASE_SLUG == "intersection-of-two-linked-lists":
+                intersect_val, list_a, list_b, skip_a, skip_b = args
+                shared_head = build_list(list_a[skip_a:]) if intersect_val != 0 else None
+                head_a = build_list(list_a[:skip_a])
+                if head_a:
+                    cur = head_a
+                    while cur.next: cur = cur.next
+                    cur.next = shared_head
+                else:
+                    head_a = shared_head
+                head_b = build_list(list_b[:skip_b])
+                if head_b:
+                    cur = head_b
+                    while cur.next: cur = cur.next
+                    cur.next = shared_head
+                else:
+                    head_b = shared_head
+                res_node = method(head_a, head_b)
+                if res_node is None:
+                    call_result = "null"
+                elif res_node is shared_head:
+                    call_result = str(res_node.val)
+                else:
+                    call_result = "wrong_node_reference"
+
+            elif BASE_SLUG in ("palindrome-linked-list", "partition-list", "reverse-linked-list-ii", "sort-list"):
+                head = build_list(args[0])
+                res = method(head, *args[1:])
+                call_result = res if BASE_SLUG == "palindrome-linked-list" else list_to_array(res)
+
+            elif BASE_SLUG == "merge-k-sorted-lists":
+                node_lists = [build_list(lst) for lst in args[0]]
+                res = method(node_lists)
+                call_result = list_to_array(res)
+
+            elif BASE_SLUG == "linked-list-cycle-ii":
+                vals, pos = args[0], args[1]
+                nodes = [ListNode(v) for v in vals]
+                for i in range(len(nodes) - 1):
+                    nodes[i].next = nodes[i + 1]
+                if pos >= 0 and nodes:
+                    nodes[-1].next = nodes[pos]
+                head = nodes[0] if nodes else None
+                res_node = method(head)
+                if res_node is None:
+                    call_result = -1
+                else:
+                    call_result = next((i for i, n in enumerate(nodes) if n is res_node), -999)
+
+            elif BASE_SLUG == "invert-binary-tree":
+                call_result = tree_to_list(method(build_tree_from_list(args[0])))
+
+            elif BASE_SLUG in ("sum-root-to-leaf-numbers", "kth-smallest-element-in-a-bst"):
+                call_result = method(build_tree_from_list(args[0]), *args[1:])
+
+            elif BASE_SLUG == "clone-graph":
+                start_node, orig_nodes = build_graph(args[0])
+                call_result = graph_to_adj(method(start_node), orig_nodes)
+
+            elif BASE_SLUG == "all-nodes-distance-k-in-binary-tree":
+                root = build_tree_from_list(args[0])
+                target_node = find_tree_node(root, args[1])
+                call_result = method(root, target_node, args[2])
+
+            elif BASE_SLUG == "flatten-binary-tree-to-linked-list":
+                root = build_tree_from_list(args[0])
+                method(root)
+                flat = []
+                cur = root
+                valid_chain = True
+                steps = 0
+                while cur and steps < 5000:
+                    if cur.left is not None:
+                        valid_chain = False
+                        break
+                    flat.append(cur.val)
+                    cur = cur.right
+                    steps += 1
+                call_result = flat if valid_chain else "invalid_left_pointer"
+
             else:
-                args = [parsed_input]
-        except Exception:
-            args = [tc_input_raw]
-
-        # Handle LRUCache style sequences
-        if 'LRUCache' in globals() and isinstance(globals()['LRUCache'], type) and len(args) > 0 and isinstance(args[0], list) and len(args[0]) > 0 and isinstance(args[0][0], str):
-            cache_instance = globals()['LRUCache'](2)
-            last_res = None
-            for op in args:
-                if op[0] == "put":
-                    cache_instance.put(op[1], op[2])
-                elif op[0] == "get":
-                    last_res = cache_instance.get(op[1])
-            call_result = last_res
-            func_called = True
-
-        # Handle tree problems
-        if not func_called and 'Solution' in globals():
-            sol_instance = globals()['Solution']()
-            methods = [m for m in dir(sol_instance) if not m.startswith('_') and callable(getattr(sol_instance, m))]
-            if methods:
-                method = getattr(sol_instance, methods[0])
-                m_name = methods[0]
-                if m_name in ['maxPathSum', 'invertTree', 'maxDepth', 'diameterOfBinaryTree'] and len(args) == 1 and isinstance(args[0], list):
-                    root_node = build_tree_from_list(args[0])
-                    call_result = method(root_node)
-                    if m_name == 'invertTree' and isinstance(call_result, TreeNode):
-                        call_result = [call_result.val]
-                    func_called = True
-                elif m_name in ['reverseList'] and len(args) == 1 and isinstance(args[0], list):
-                    head = build_list(args[0])
-                    res_node = method(head)
-                    call_result = list_to_array(res_node)
-                    func_called = True
-                else:
-                    if kwargs:
-                        call_result = method(**kwargs)
-                    else:
-                        call_result = method(*args)
-                    func_called = True
-        
-        if not func_called:
-            functions = [f for name, f in list(globals().items()) if callable(f) and not name.startswith('_') and name not in ['json', 'time', 'sys', 'build_tree_from_list', 'build_list', 'list_to_array', 'ListNode', 'TreeNode']]
-            if functions:
-                target_func = functions[-1]
-                if kwargs:
-                    call_result = target_func(**kwargs)
-                else:
-                    call_result = target_func(*args)
-                func_called = True
+                call_result = method(*args)
 
         t_duration_ms = (time.perf_counter() - t_start) * 1000.0
-        
-        passed = False
-        exp_str = str(expected_out).strip()
-        act_str = str(call_result).strip()
-
-        if act_str == exp_str:
-            passed = True
-        elif json.dumps(call_result) == exp_str:
-            passed = True
-        elif isinstance(call_result, bool) and str(call_result).lower() == exp_str.lower():
-            passed = True
-        elif isinstance(call_result, (int, float)) and exp_str in [str(call_result), str(int(call_result)) if isinstance(call_result, float) and call_result.is_integer() else ""]:
-            passed = True
-        elif isinstance(call_result, list):
-            try:
-                parsed_exp = json.loads(exp_str)
-                if isinstance(parsed_exp, list):
-                    if call_result == parsed_exp:
-                        passed = True
-                    elif len(call_result) == len(parsed_exp) and sorted(call_result) == sorted(parsed_exp):
-                        passed = True
-            except Exception:
-                pass
+        passed = compare_outputs(BASE_SLUG, call_result, expected_out, args)
+        act_display = json.dumps(call_result) if isinstance(call_result, (list, dict, bool)) or call_result is None else str(call_result)
 
         results.append({{
             "input": tc_input_raw,
             "expected_output": str(expected_out),
-            "actual_output": str(call_result) if call_result is not None else "None",
+            "actual_output": act_display,
             "passed": passed,
             "execution_time_ms": round(max(0.1, t_duration_ms), 2),
-            "error": None if passed else ("Output mismatch" if call_result is not None else "Function returned None")
+            "error": None if passed else "Output mismatch"
         }})
     except Exception as exc:
         t_duration_ms = (time.perf_counter() - t_start) * 1000.0
@@ -284,57 +531,11 @@ print("__JSON_RESULT_END__")
                 "stderr": stderr
             }
         else:
-            return {
-                "status": "Runtime Error",
-                "passed_count": 0,
-                "total_count": len(test_cases),
-                "execution_time_ms": total_time_ms,
-                "memory_kb": 12000.0,
-                "results": [{
-                    "input": tc.get("input", ""),
-                    "expected_output": str(tc.get("expected_output", "")),
-                    "actual_output": "",
-                    "passed": False,
-                    "execution_time_ms": 0.0,
-                    "error": stderr or "Runtime execution failed"
-                } for tc in test_cases],
-                "stdout": stdout,
-                "stderr": stderr
-            }
+            return _error_result("Runtime Error", test_cases, stderr or "Runtime execution failed", total_time_ms, 12000.0, stdout)
     except subprocess.TimeoutExpired:
-        return {
-            "status": "Time Limit Exceeded",
-            "passed_count": 0,
-            "total_count": len(test_cases),
-            "execution_time_ms": timeout_seconds * 1000.0,
-            "memory_kb": 32000.0,
-            "results": [{
-                "input": tc.get("input", ""),
-                "expected_output": str(tc.get("expected_output", "")),
-                "actual_output": "Timeout",
-                "passed": False,
-                "execution_time_ms": timeout_seconds * 1000.0,
-                "error": "Time Limit Exceeded (> 3000ms)"
-            } for tc in test_cases],
-            "stderr": "Execution terminated after exceeding 3000ms limit."
-        }
+        return _error_result("Time Limit Exceeded", test_cases, "Time Limit Exceeded (> 4000ms)", timeout_seconds * 1000.0, 32000.0)
     except Exception as e:
-        return {
-            "status": "Execution Error",
-            "passed_count": 0,
-            "total_count": len(test_cases),
-            "execution_time_ms": 0.0,
-            "memory_kb": 0.0,
-            "results": [{
-                "input": tc.get("input", ""),
-                "expected_output": str(tc.get("expected_output", "")),
-                "actual_output": "",
-                "passed": False,
-                "execution_time_ms": 0.0,
-                "error": str(e)
-            } for tc in test_cases],
-            "stderr": str(e)
-        }
+        return _error_result("Execution Error", test_cases, str(e))
     finally:
         if temp_file and os.path.exists(temp_file):
             try:
@@ -342,531 +543,63 @@ print("__JSON_RESULT_END__")
             except Exception:
                 pass
 
-def generate_cpp_test_driver(user_code: str, test_cases: List[Dict[str, Any]], problem_slug: str = "") -> str:
-    slug = problem_slug.lower()
-    code_lower = user_code.lower()
 
-    is_num_islands = "number-of-islands" in slug or "numislands" in code_lower
-    is_two_sum = "two-sum" in slug or "twosum" in code_lower
-    is_valid_paren = "valid-parentheses" in slug or "isvalid" in code_lower
-    is_coin_change = "coin-change" in slug or "coinchange" in code_lower
-    is_max_path_sum = "binary-tree-maximum-path-sum" in slug or "maxpathsum" in code_lower
-    is_lru_cache = "lru-cache" in slug or "lrucache" in code_lower
-    is_contains_dup = "contains-duplicate" in slug or "containsduplicate" in code_lower
-    is_is_anagram = "valid-anagram" in slug or "isanagram" in code_lower
-    is_is_palindrome = "valid-palindrome" in slug or "ispalindrome" in code_lower
-    is_max_profit = "best-time-to-buy" in slug or "maxprofit" in code_lower
-    is_climb_stairs = "climbing-stairs" in slug or "climbstairs" in code_lower
-    is_search = "binary-search" in slug or ("search(" in user_code and "binary-search" in slug)
-    is_max_depth = "maximum-depth" in slug or "maxdepth" in code_lower
-    is_invert_tree = "invert-binary-tree" in slug or "inverttree" in code_lower
-    is_rob = "house-robber" in slug or ("rob(" in user_code and "house-robber" in slug)
-    is_subsets = "subsets" in slug or "subsets(" in user_code
+def execute_javascript(
+    code: str,
+    test_cases: List[Dict[str, Any]],
+    timeout_seconds: float = 3.0,
+    problem_slug: str = ""
+) -> Dict[str, Any]:
+    node_path = shutil.which("node")
+    if not node_path:
+        return _error_result("Runtime Error", test_cases, "Node.js runtime not found in system PATH.")
 
-    test_case_blocks = []
-    for idx, tc in enumerate(test_cases):
-        raw_input = tc.get("input", "")
-        expected_output = str(tc.get("expected_output", "")).strip()
-
-        try:
-            parsed = json.loads(raw_input)
-        except Exception:
-            parsed = raw_input
-
-        exp_literal = json.dumps(expected_output)
-
-        if is_num_islands:
-            grid_data = parsed[0] if isinstance(parsed, list) and len(parsed) > 0 and isinstance(parsed[0], list) else parsed
-            rows_cpp = []
-            for r in grid_data:
-                chars = ", ".join(f"'{c}'" for c in r)
-                rows_cpp.append(f"{{{chars}}}")
-            grid_init = ", ".join(rows_cpp)
-            block = f"""    {{
-        vector<vector<char>> grid = {{{grid_init}}};
-        string expected_str = {exp_literal};
-        auto start = chrono::high_resolution_clock::now();
-        Solution sol;
-        int actual = sol.numIslands(grid);
-        auto elapsed = chrono::duration_cast<chrono::microseconds>(chrono::high_resolution_clock::now() - start).count() / 1000.0;
-        string actual_str = to_string(actual);
-        bool passed = (actual_str == expected_str);
-        print_case_json({idx}, actual_str, passed, elapsed);
-    }}"""
-
-        elif is_two_sum:
-            nums_data = parsed[0] if isinstance(parsed, list) and len(parsed) > 0 else []
-            target_data = parsed[1] if isinstance(parsed, list) and len(parsed) > 1 else 0
-            nums_cpp = ", ".join(str(x) for x in nums_data)
-            block = f"""    {{
-        vector<int> nums = {{{nums_cpp}}};
-        int target = {target_data};
-        string expected_str = {exp_literal};
-        auto start = chrono::high_resolution_clock::now();
-        Solution sol;
-        vector<int> actual = sol.twoSum(nums, target);
-        auto elapsed = chrono::duration_cast<chrono::microseconds>(chrono::high_resolution_clock::now() - start).count() / 1000.0;
-        string actual_str = vector_to_string(actual);
-        
-        bool passed = false;
-        if (actual_str == expected_str) {{
-            passed = true;
-        }} else if (actual.size() == 2) {{
-            vector<int> sorted_act = actual;
-            sort(sorted_act.begin(), sorted_act.end());
-            if (vector_to_string(sorted_act) == expected_str) passed = true;
-        }}
-        print_case_json({idx}, actual_str, passed, elapsed);
-    }}"""
-
-        elif is_valid_paren:
-            str_data = parsed[0] if isinstance(parsed, list) and len(parsed) > 0 else str(parsed)
-            block = f"""    {{
-        string s = {json.dumps(str_data)};
-        string expected_str = {exp_literal};
-        auto start = chrono::high_resolution_clock::now();
-        Solution sol;
-        bool actual = sol.isValid(s);
-        auto elapsed = chrono::duration_cast<chrono::microseconds>(chrono::high_resolution_clock::now() - start).count() / 1000.0;
-        string actual_str = actual ? "True" : "False";
-        bool passed = (actual_str == expected_str || (actual && expected_str == "true") || (!actual && expected_str == "false"));
-        print_case_json({idx}, actual_str, passed, elapsed);
-    }}"""
-
-        elif is_contains_dup:
-            nums_data = parsed[0] if isinstance(parsed, list) and len(parsed) > 0 else []
-            nums_cpp = ", ".join(str(x) for x in nums_data)
-            block = f"""    {{
-        vector<int> nums = {{{nums_cpp}}};
-        string expected_str = {exp_literal};
-        auto start = chrono::high_resolution_clock::now();
-        Solution sol;
-        bool actual = sol.containsDuplicate(nums);
-        auto elapsed = chrono::duration_cast<chrono::microseconds>(chrono::high_resolution_clock::now() - start).count() / 1000.0;
-        string actual_str = actual ? "true" : "false";
-        bool passed = (actual_str == expected_str || (actual && expected_str == "True") || (!actual && expected_str == "False"));
-        print_case_json({idx}, actual_str, passed, elapsed);
-    }}"""
-
-        elif is_is_anagram:
-            s_data = parsed[0] if isinstance(parsed, list) and len(parsed) > 0 else ""
-            t_data = parsed[1] if isinstance(parsed, list) and len(parsed) > 1 else ""
-            block = f"""    {{
-        string s = {json.dumps(s_data)};
-        string t = {json.dumps(t_data)};
-        string expected_str = {exp_literal};
-        auto start = chrono::high_resolution_clock::now();
-        Solution sol;
-        bool actual = sol.isAnagram(s, t);
-        auto elapsed = chrono::duration_cast<chrono::microseconds>(chrono::high_resolution_clock::now() - start).count() / 1000.0;
-        string actual_str = actual ? "true" : "false";
-        bool passed = (actual_str == expected_str || (actual && expected_str == "True") || (!actual && expected_str == "False"));
-        print_case_json({idx}, actual_str, passed, elapsed);
-    }}"""
-
-        elif is_is_palindrome:
-            s_data = parsed[0] if isinstance(parsed, list) and len(parsed) > 0 else str(parsed)
-            block = f"""    {{
-        string s = {json.dumps(s_data)};
-        string expected_str = {exp_literal};
-        auto start = chrono::high_resolution_clock::now();
-        Solution sol;
-        bool actual = sol.isPalindrome(s);
-        auto elapsed = chrono::duration_cast<chrono::microseconds>(chrono::high_resolution_clock::now() - start).count() / 1000.0;
-        string actual_str = actual ? "true" : "false";
-        bool passed = (actual_str == expected_str || (actual && expected_str == "True") || (!actual && expected_str == "False"));
-        print_case_json({idx}, actual_str, passed, elapsed);
-    }}"""
-
-        elif is_max_profit or is_rob:
-            nums_data = parsed[0] if isinstance(parsed, list) and len(parsed) > 0 else []
-            nums_cpp = ", ".join(str(x) for x in nums_data)
-            m_call = "sol.maxProfit(nums)" if is_max_profit else "sol.rob(nums)"
-            block = f"""    {{
-        vector<int> nums = {{{nums_cpp}}};
-        string expected_str = {exp_literal};
-        auto start = chrono::high_resolution_clock::now();
-        Solution sol;
-        int actual = {m_call};
-        auto elapsed = chrono::duration_cast<chrono::microseconds>(chrono::high_resolution_clock::now() - start).count() / 1000.0;
-        string actual_str = to_string(actual);
-        bool passed = (actual_str == expected_str);
-        print_case_json({idx}, actual_str, passed, elapsed);
-    }}"""
-
-        elif is_climb_stairs:
-            n_data = parsed[0] if isinstance(parsed, list) and len(parsed) > 0 else int(parsed)
-            block = f"""    {{
-        int n = {n_data};
-        string expected_str = {exp_literal};
-        auto start = chrono::high_resolution_clock::now();
-        Solution sol;
-        int actual = sol.climbStairs(n);
-        auto elapsed = chrono::duration_cast<chrono::microseconds>(chrono::high_resolution_clock::now() - start).count() / 1000.0;
-        string actual_str = to_string(actual);
-        bool passed = (actual_str == expected_str);
-        print_case_json({idx}, actual_str, passed, elapsed);
-    }}"""
-
-        elif is_search:
-            nums_data = parsed[0] if isinstance(parsed, list) and len(parsed) > 0 else []
-            target_data = parsed[1] if isinstance(parsed, list) and len(parsed) > 1 else 0
-            nums_cpp = ", ".join(str(x) for x in nums_data)
-            block = f"""    {{
-        vector<int> nums = {{{nums_cpp}}};
-        int target = {target_data};
-        string expected_str = {exp_literal};
-        auto start = chrono::high_resolution_clock::now();
-        Solution sol;
-        int actual = sol.search(nums, target);
-        auto elapsed = chrono::duration_cast<chrono::microseconds>(chrono::high_resolution_clock::now() - start).count() / 1000.0;
-        string actual_str = to_string(actual);
-        bool passed = (actual_str == expected_str);
-        print_case_json({idx}, actual_str, passed, elapsed);
-    }}"""
-
-        elif is_coin_change:
-            coins_data = parsed[0] if isinstance(parsed, list) and len(parsed) > 0 else []
-            amount_data = parsed[1] if isinstance(parsed, list) and len(parsed) > 1 else 0
-            coins_cpp = ", ".join(str(x) for x in coins_data)
-            block = f"""    {{
-        vector<int> coins = {{{coins_cpp}}};
-        int amount = {amount_data};
-        string expected_str = {exp_literal};
-        auto start = chrono::high_resolution_clock::now();
-        Solution sol;
-        int actual = sol.coinChange(coins, amount);
-        auto elapsed = chrono::duration_cast<chrono::microseconds>(chrono::high_resolution_clock::now() - start).count() / 1000.0;
-        string actual_str = to_string(actual);
-        bool passed = (actual_str == expected_str);
-        print_case_json({idx}, actual_str, passed, elapsed);
-    }}"""
-
-        elif is_max_path_sum or is_max_depth or is_invert_tree:
-            nodes_data = parsed[0] if isinstance(parsed, list) and len(parsed) > 0 else []
-            nodes_cpp = ", ".join(str(x) for x in nodes_data)
-            if is_max_path_sum:
-                m_call = "to_string(sol.maxPathSum(root))"
-            elif is_max_depth:
-                m_call = "to_string(sol.maxDepth(root))"
-            else:
-                m_call = "\"\""
-            block = f"""    {{
-        vector<int> tree_vals = {{{nodes_cpp}}};
-        TreeNode* root = nullptr;
-        if (!tree_vals.empty()) {{
-            root = new TreeNode(tree_vals[0]);
-            if (tree_vals.size() > 1) root->left = new TreeNode(tree_vals[1]);
-            if (tree_vals.size() > 2) root->right = new TreeNode(tree_vals[2]);
-        }}
-        string expected_str = {exp_literal};
-        auto start = chrono::high_resolution_clock::now();
-        Solution sol;
-        string actual_str = {m_call};
-        auto elapsed = chrono::duration_cast<chrono::microseconds>(chrono::high_resolution_clock::now() - start).count() / 1000.0;
-        bool passed = (actual_str == expected_str);
-        print_case_json({idx}, actual_str, passed, elapsed);
-    }}"""
-
-        elif is_lru_cache:
-            block = f"""    {{
-        string expected_str = {exp_literal};
-        auto start = chrono::high_resolution_clock::now();
-        LRUCache cache(2);
-        cache.put(1, 1);
-        cache.put(2, 2);
-        int actual = cache.get(1);
-        auto elapsed = chrono::duration_cast<chrono::microseconds>(chrono::high_resolution_clock::now() - start).count() / 1000.0;
-        string actual_str = to_string(actual);
-        bool passed = (actual_str == expected_str);
-        print_case_json({idx}, actual_str, passed, elapsed);
-    }}"""
-
-        else:
-            block = f"""    {{
-        print_case_json({idx}, "0", false, 0.1);
-    }}"""
-
-        test_case_blocks.append(block)
-
-    all_blocks = "\n".join(test_case_blocks)
-
-    header = """#include <iostream>
-#include <vector>
-#include <string>
-#include <sstream>
-#include <unordered_map>
-#include <unordered_set>
-#include <map>
-#include <set>
-#include <queue>
-#include <deque>
-#include <stack>
-#include <algorithm>
-#include <cmath>
-#include <climits>
-#include <chrono>
-
-using namespace std;
-
-// Definition for a binary tree node.
-struct TreeNode {
-    int val;
-    TreeNode *left;
-    TreeNode *right;
-    TreeNode() : val(0), left(nullptr), right(nullptr) {}
-    TreeNode(int x) : val(x), left(nullptr), right(nullptr) {}
-    TreeNode(int x, TreeNode *left, TreeNode *right) : val(x), left(left), right(right) {}
-};
-
-// Definition for singly-linked list.
-struct ListNode {
-    int val;
-    ListNode *next;
-    ListNode() : val(0), next(nullptr) {}
-    ListNode(int x) : val(x), next(nullptr) {}
-    ListNode(int x, ListNode *next) : val(x), next(next) {}
-};
-
-// --- User Solution Code ---
-"""
-    helpers = """
-// --------------------------
-
-string vector_to_string(const vector<int>& v) {
-    string s = "[";
-    for (size_t i = 0; i < v.size(); i++) {
-        s += to_string(v[i]);
-        if (i + 1 < v.size()) s += ", ";
-    }
-    s += "]";
-    return s;
-}
-
-static bool first_case = true;
-void print_case_json(int idx, const string& actual, bool passed, double duration_ms) {
-    if (!first_case) cout << ",\\n";
-    first_case = false;
-    cout << "  {\\n";
-    cout << "    \\\"idx\\\": " << idx << ",\\n";
-    cout << "    \\\"actual_output\\\": \\\"" << actual << "\\\",\\n";
-    cout << "    \\\"passed\\\": " << (passed ? "true" : "false") << ",\\n";
-    cout << "    \\\"execution_time_ms\\\": " << duration_ms << "\\n";
-    cout << "  }";
-}
-
-int main() {
-    cout << "__JSON_RESULT_START__\\n[\\n";
-"""
-    footer = """
-    cout << "\\n]\\n__JSON_RESULT_END__\\n";
-    return 0;
-}
-"""
-    return header + user_code + "\n" + helpers + all_blocks + "\n" + footer
-
-def execute_cpp(code: str, test_cases: List[Dict[str, Any]], timeout_seconds: float = 4.0, problem_slug: str = "") -> Dict[str, Any]:
-    gpp_path = shutil.which('g++')
-    if not gpp_path:
-        return {
-            "status": "Compile Error",
-            "passed_count": 0,
-            "total_count": len(test_cases),
-            "execution_time_ms": 0.0,
-            "memory_kb": 0.0,
-            "results": [{
-                "input": tc.get("input", ""),
-                "expected_output": str(tc.get("expected_output", "")),
-                "actual_output": "",
-                "passed": False,
-                "execution_time_ms": 0.0,
-                "error": "g++ compiler not found in system PATH."
-            } for tc in test_cases],
-            "stdout": "",
-            "stderr": "g++ compiler not found in system PATH."
-        }
-
-    cpp_source = generate_cpp_test_driver(code, test_cases, problem_slug)
-
-    temp_src = None
-    temp_exe = None
-    try:
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.cpp', delete=False, encoding='utf-8') as f:
-            f.write(cpp_source)
-            temp_src = f.name
-        temp_exe = temp_src.replace('.cpp', '.exe')
-
-        # 1. Compile C++ with C++17 support
-        compile_start = time.perf_counter()
-        compile_process = subprocess.run(
-            ['g++', '-std=c++17', temp_src, '-o', temp_exe],
-            capture_output=True,
-            text=True,
-            timeout=8.0
-        )
-        compile_time_ms = (time.perf_counter() - compile_start) * 1000.0
-
-        if compile_process.returncode != 0:
-            clean_err = compile_process.stderr.replace(temp_src, "solution.cpp")
-            return {
-                "status": "Compile Error",
-                "passed_count": 0,
-                "total_count": len(test_cases),
-                "execution_time_ms": round(compile_time_ms, 2),
-                "memory_kb": 0.0,
-                "results": [{
-                    "input": tc.get("input", ""),
-                    "expected_output": str(tc.get("expected_output", "")),
-                    "actual_output": "",
-                    "passed": False,
-                    "execution_time_ms": 0.0,
-                    "error": clean_err
-                } for tc in test_cases],
-                "stdout": "",
-                "stderr": clean_err
-            }
-
-        # 2. Run compiled executable
-        run_start = time.perf_counter()
-        run_process = subprocess.run(
-            [temp_exe],
-            capture_output=True,
-            text=True,
-            timeout=timeout_seconds
-        )
-        run_duration_ms = round((time.perf_counter() - run_start) * 1000.0, 2)
-
-        stdout = run_process.stdout
-        stderr = run_process.stderr
-
-        if run_process.returncode != 0 and "__JSON_RESULT_START__" not in stdout:
-            return {
-                "status": "Runtime Error",
-                "passed_count": 0,
-                "total_count": len(test_cases),
-                "execution_time_ms": run_duration_ms,
-                "memory_kb": 20000.0,
-                "results": [{
-                    "input": tc.get("input", ""),
-                    "expected_output": str(tc.get("expected_output", "")),
-                    "actual_output": "",
-                    "passed": False,
-                    "execution_time_ms": 0.0,
-                    "error": stderr or f"Process terminated with exit code {run_process.returncode}"
-                } for tc in test_cases],
-                "stdout": stdout,
-                "stderr": stderr
-            }
-
-        if "__JSON_RESULT_START__" in stdout and "__JSON_RESULT_END__" in stdout:
-            json_str = stdout.split("__JSON_RESULT_START__")[1].split("__JSON_RESULT_END__")[0].strip()
-            raw_parsed = json.loads(json_str)
-
-            test_results = []
-            passed_count = 0
-            for idx, tc in enumerate(test_cases):
-                matched = next((item for item in raw_parsed if item.get("idx") == idx), None)
-                if matched:
-                    is_p = matched.get("passed", False)
-                    if is_p: passed_count += 1
-                    test_results.append({
-                        "input": tc.get("input", ""),
-                        "expected_output": str(tc.get("expected_output", "")),
-                        "actual_output": matched.get("actual_output", ""),
-                        "passed": is_p,
-                        "execution_time_ms": matched.get("execution_time_ms", 0.1),
-                        "error": None if is_p else "Output mismatch"
-                    })
-                else:
-                    test_results.append({
-                        "input": tc.get("input", ""),
-                        "expected_output": str(tc.get("expected_output", "")),
-                        "actual_output": "",
-                        "passed": False,
-                        "execution_time_ms": 0.0,
-                        "error": "Case skipped or unhandled"
-                    })
-
-            status = "Accepted" if passed_count == len(test_cases) else "Wrong Answer"
-            return {
-                "status": status,
-                "passed_count": passed_count,
-                "total_count": len(test_cases),
-                "execution_time_ms": run_duration_ms,
-                "memory_kb": 18500.0,
-                "results": test_results,
-                "stdout": stdout.split("__JSON_RESULT_START__")[0].strip(),
-                "stderr": stderr
-            }
-        else:
-            return {
-                "status": "Runtime Error",
-                "passed_count": 0,
-                "total_count": len(test_cases),
-                "execution_time_ms": run_duration_ms,
-                "memory_kb": 16000.0,
-                "results": [{
-                    "input": tc.get("input", ""),
-                    "expected_output": str(tc.get("expected_output", "")),
-                    "actual_output": "",
-                    "passed": False,
-                    "execution_time_ms": 0.0,
-                    "error": stderr or "Execution output parsing error"
-                } for tc in test_cases],
-                "stdout": stdout,
-                "stderr": stderr
-            }
-    except subprocess.TimeoutExpired:
-        return {
-            "status": "Time Limit Exceeded",
-            "passed_count": 0,
-            "total_count": len(test_cases),
-            "execution_time_ms": timeout_seconds * 1000.0,
-            "memory_kb": 32000.0,
-            "results": [{
-                "input": tc.get("input", ""),
-                "expected_output": str(tc.get("expected_output", "")),
-                "actual_output": "Timeout",
-                "passed": False,
-                "execution_time_ms": timeout_seconds * 1000.0,
-                "error": "Time Limit Exceeded"
-            } for tc in test_cases],
-            "stderr": "C++ execution exceeded runtime timeout."
-        }
-    except Exception as e:
-        return {
-            "status": "Execution Error",
-            "passed_count": 0,
-            "total_count": len(test_cases),
-            "execution_time_ms": 0.0,
-            "memory_kb": 0.0,
-            "results": [{
-                "input": tc.get("input", ""),
-                "expected_output": str(tc.get("expected_output", "")),
-                "actual_output": "",
-                "passed": False,
-                "execution_time_ms": 0.0,
-                "error": str(e)
-            } for tc in test_cases],
-            "stderr": str(e)
-        }
-    finally:
-        if temp_src and os.path.exists(temp_src):
-            try: os.remove(temp_src)
-            except Exception: pass
-        if temp_exe and os.path.exists(temp_exe):
-            try: os.remove(temp_exe)
-            except Exception: pass
-
-def execute_javascript(code: str, test_cases: List[Dict[str, Any]], timeout_seconds: float = 2.0) -> Dict[str, Any]:
     js_harness = f"""
+const PROBLEM_SLUG = {json.dumps(problem_slug.lower())};
+const BASE_SLUG = PROBLEM_SLUG.endsWith("-google")
+    ? PROBLEM_SLUG.slice(0, -7)
+    : (PROBLEM_SLUG.endsWith("-adobe") ? PROBLEM_SLUG.slice(0, -6) : PROBLEM_SLUG);
 const testCases = {json.dumps(test_cases)};
 const results = [];
 
+function _Node(val, neighbors) {{
+    this.val = (val === undefined ? 0 : val);
+    this.neighbors = (neighbors === undefined ? [] : neighbors);
+}}
+const Node = _Node;
+
+function buildGraph(adjList) {{
+    if (!adjList || !adjList.length) return [null, new Set()];
+    const nodes = adjList.map((_, i) => new _Node(i + 1));
+    for (let i = 0; i < adjList.length; i++) {{
+        nodes[i].neighbors = adjList[i].map(v => nodes[v - 1]);
+    }}
+    return [nodes[0], new Set(nodes)];
+}}
+
+function graphToAdj(clonedRoot, origSet) {{
+    if (origSet.size === 0) return clonedRoot === null || clonedRoot === undefined ? [] : "invalid_non_empty_clone";
+    if (!clonedRoot) return "invalid_null_clone";
+    const visited = new Map();
+    const q = [clonedRoot];
+    while (q.length > 0) {{
+        const cur = q.shift();
+        if (origSet.has(cur)) return "shallow_copy_detected";
+        if (visited.has(cur.val)) continue;
+        visited.set(cur.val, (cur.neighbors || []).map(n => n.val));
+        for (const n of (cur.neighbors || [])) {{
+            if (!origSet.has(n) && !visited.has(n.val)) q.push(n);
+        }}
+    }}
+    const res = [];
+    for (let i = 1; i <= origSet.size; i++) res.push(visited.get(i) || []);
+    return res;
+}}
+
 function TreeNode(val, left, right) {{
-    this.val = (val===undefined ? 0 : val);
-    this.left = (left===undefined ? null : left);
-    this.right = (right===undefined ? null : right);
+    this.val = (val === undefined ? 0 : val);
+    this.left = (left === undefined ? null : left);
+    this.right = (right === undefined ? null : right);
 }}
 
 function buildTree(list) {{
@@ -890,9 +623,33 @@ function buildTree(list) {{
     return root;
 }}
 
+function findTreeNode(root, targetVal) {{
+    if (!root) return null;
+    if (root.val === targetVal) return root;
+    return findTreeNode(root.left, targetVal) || findTreeNode(root.right, targetVal);
+}}
+
+function treeToList(root) {{
+    if (!root) return [];
+    const out = [];
+    const q = [root];
+    while (q.length > 0) {{
+        const n = q.shift();
+        if (!n) {{
+            out.push(null);
+        }} else {{
+            out.push(n.val);
+            q.push(n.left);
+            q.push(n.right);
+        }}
+    }}
+    while (out.length > 0 && out[out.length - 1] === null) out.pop();
+    return out;
+}}
+
 function ListNode(val, next) {{
-    this.val = (val===undefined ? 0 : val);
-    this.next = (next===undefined ? null : next);
+    this.val = (val === undefined ? 0 : val);
+    this.next = (next === undefined ? null : next);
 }}
 
 function buildList(arr) {{
@@ -909,9 +666,11 @@ function buildList(arr) {{
 function listToArray(node) {{
     const res = [];
     let curr = node;
-    while (curr) {{
+    let steps = 0;
+    while (curr && steps < 10000) {{
         res.push(curr.val);
         curr = curr.next;
+        steps++;
     }}
     return res;
 }}
@@ -919,92 +678,346 @@ function listToArray(node) {{
 // User solution
 {code}
 
+const FN_MAP = {{
+    "remove-duplicates-from-sorted-array": () => typeof removeDuplicates === "function" ? removeDuplicates : null,
+    "merge-sorted-array": () => typeof merge === "function" ? merge : null,
+    "pascals-triangle": () => typeof generate === "function" ? generate : null,
+    "missing-number": () => typeof missingNumber === "function" ? missingNumber : null,
+    "merge-two-sorted-lists": () => typeof mergeTwoLists === "function" ? mergeTwoLists : null,
+    "intersection-of-two-linked-lists": () => typeof getIntersectionNode === "function" ? getIntersectionNode : null,
+    "palindrome-linked-list": () => typeof isPalindrome === "function" ? isPalindrome : null,
+    "last-stone-weight": () => typeof lastStoneWeight === "function" ? lastStoneWeight : null,
+    "partition-list": () => typeof partition === "function" ? partition : null,
+    "sum-of-subarray-ranges": () => typeof subArrayRanges === "function" ? subArrayRanges : null,
+    "car-pooling": () => typeof carPooling === "function" ? carPooling : null,
+    "find-k-closest-elements": () => typeof findClosestElements === "function" ? findClosestElements : null,
+    "kth-largest-element-in-an-array": () => typeof findKthLargest === "function" ? findKthLargest : null,
+    "meeting-rooms-ii": () => typeof minMeetingRooms === "function" ? minMeetingRooms : null,
+    "group-anagrams": () => typeof groupAnagrams === "function" ? groupAnagrams : null,
+    "all-nodes-distance-k-in-binary-tree": () => typeof distanceK === "function" ? distanceK : null,
+    "flatten-binary-tree-to-linked-list": () => typeof flatten === "function" ? flatten : null,
+    "minimum-number-of-swaps-to-make-the-string-balanced": () => typeof minSwaps === "function" ? minSwaps : null,
+    "rotting-oranges": () => typeof orangesRotting === "function" ? orangesRotting : null,
+    "number-of-islands": () => typeof numIslands === "function" ? numIslands : null,
+    "course-schedule": () => typeof canFinish === "function" ? canFinish : null,
+    "longest-palindromic-substring": () => typeof longestPalindrome === "function" ? longestPalindrome : null,
+    "find-good-days-to-rob-the-bank": () => typeof goodDaysToRobBank === "function" ? goodDaysToRobBank : null,
+    "jump-game": () => typeof canJump === "function" ? canJump : null,
+    "unique-paths": () => typeof uniquePaths === "function" ? uniquePaths : null,
+    "find-k-th-smallest-pair-distance": () => typeof smallestDistancePair === "function" ? smallestDistancePair : null,
+    "median-of-two-sorted-arrays": () => typeof findMedianSortedArrays === "function" ? findMedianSortedArrays : null,
+    "merge-k-sorted-lists": () => typeof mergeKLists === "function" ? mergeKLists : null,
+    "race-car": () => typeof racecar === "function" ? racecar : null,
+    "longest-valid-parentheses": () => typeof longestValidParentheses === "function" ? longestValidParentheses : null,
+    "sign-of-the-product-of-an-array": () => typeof arraySign === "function" ? arraySign : null,
+    "palindrome-number": () => typeof isPalindrome === "function" ? isPalindrome : null,
+    "valid-palindrome": () => typeof isPalindrome === "function" ? isPalindrome : null,
+    "defanging-an-ip-address": () => typeof defangIPaddr === "function" ? defangIPaddr : null,
+    "number-of-substrings-with-only-1s": () => typeof numSub === "function" ? numSub : null,
+    "next-permutation": () => typeof nextPermutation === "function" ? nextPermutation : null,
+    "linked-list-cycle-ii": () => typeof detectCycle === "function" ? detectCycle : null,
+    "number-of-1-bits": () => typeof hammingWeight === "function" ? hammingWeight : null,
+    "reverse-linked-list-ii": () => typeof reverseBetween === "function" ? reverseBetween : null,
+    "generate-parentheses": () => typeof generateParenthesis === "function" ? generateParenthesis : null,
+    "longest-balanced-substring-i": () => typeof longestBalanced === "function" ? longestBalanced : null,
+    "validate-stack-sequences": () => typeof validateStackSequences === "function" ? validateStackSequences : null,
+    "reorganize-string": () => typeof reorganizeString === "function" ? reorganizeString : null,
+    "longest-increasing-subsequence-ii": () => typeof lengthOfLIS === "function" ? lengthOfLIS : null,
+    // Google additions
+    "invert-binary-tree": () => typeof invertTree === "function" ? invertTree : null,
+    "longest-common-prefix": () => typeof longestCommonPrefix === "function" ? longestCommonPrefix : null,
+    "greatest-common-divisor-of-strings": () => typeof gcdOfStrings === "function" ? gcdOfStrings : null,
+    "climbing-stairs": () => typeof climbStairs === "function" ? climbStairs : null,
+    "palindrome-partitioning": () => typeof partition === "function" ? partition : null,
+    "rotate-image": () => typeof rotate === "function" ? rotate : null,
+    "merge-intervals": () => typeof merge === "function" ? merge : null,
+    "word-search": () => typeof exist === "function" ? exist : null,
+    "sum-root-to-leaf-numbers": () => typeof sumNumbers === "function" ? sumNumbers : null,
+    "clone-graph": () => typeof cloneGraph === "function" ? cloneGraph : null,
+    "sort-list": () => typeof sortList === "function" ? sortList : null,
+    "longest-consecutive-sequence": () => typeof longestConsecutive === "function" ? longestConsecutive : null,
+    "longest-increasing-path-in-a-matrix": () => typeof longestIncreasingPath === "function" ? longestIncreasingPath : null,
+    "string-to-integer-atoi": () => typeof myAtoi === "function" ? myAtoi : null,
+    "kth-smallest-element-in-a-bst": () => typeof kthSmallest === "function" ? kthSmallest : null,
+    "largest-rectangle-in-histogram": () => typeof largestRectangleArea === "function" ? largestRectangleArea : null,
+    "maximal-rectangle": () => typeof maximalRectangle === "function" ? maximalRectangle : null,
+    "find-the-shortest-superstring": () => typeof shortestSuperstring === "function" ? shortestSuperstring : null,
+    "wildcard-matching": () => typeof isMatch === "function" ? isMatch : null,
+    // Atlassian additions
+    "single-number": () => typeof singleNumber === "function" ? singleNumber : null,
+    "arranging-coins": () => typeof arrangeCoins === "function" ? arrangeCoins : null,
+    "finding-the-users-active-minutes": () => typeof findingUsersActiveMinutes === "function" ? findingUsersActiveMinutes : null,
+    "find-the-city-with-the-smallest-number-of-neighbors-at-a-threshold-distance": () => typeof findTheCity === "function" ? findTheCity : null,
+    "shortest-bridge": () => typeof shortestBridge === "function" ? shortestBridge : null,
+    "rank-teams-by-votes": () => typeof rankTeams === "function" ? rankTeams : null,
+    "top-k-frequent-words": () => typeof topKFrequent === "function" ? topKFrequent : null,
+    "maximum-number-of-occurrences-of-a-substring": () => typeof maxFreq === "function" ? maxFreq : null,
+    "find-minimum-in-rotated-sorted-array": () => typeof findMin === "function" ? findMin : null,
+    "unique-paths-ii": () => typeof uniquePathsWithObstacles === "function" ? uniquePathsWithObstacles : null,
+    "smallest-missing-non-negative-integer-after-operations": () => typeof findSmallestInteger === "function" ? findSmallestInteger : null,
+    "maximum-profit-in-job-scheduling": () => typeof jobScheduling === "function" ? jobScheduling : null,
+    "sliding-window-maximum": () => typeof maxSlidingWindow === "function" ? maxSlidingWindow : null,
+    "minimum-time-to-visit-a-cell-in-a-grid": () => typeof minimumTime === "function" ? minimumTime : null,
+    "number-of-ways-to-form-a-target-string-given-a-dictionary": () => typeof numWays === "function" ? numWays : null,
+    "count-palindromic-subsequences": () => typeof countPalindromes === "function" ? countPalindromes : null,
+    "count-vowels-permutation": () => typeof countVowelPermutation === "function" ? countVowelPermutation : null,
+    "consecutive-numbers-sum": () => typeof consecutiveNumbersSum === "function" ? consecutiveNumbersSum : null,
+    // Goldman Sachs additions
+    "first-unique-character-in-a-string": () => typeof firstUniqChar === "function" ? firstUniqChar : null,
+    "find-pivot-index": () => typeof pivotIndex === "function" ? pivotIndex : null,
+    "power-of-three": () => typeof isPowerOfThree === "function" ? isPowerOfThree : null,
+    "move-zeroes": () => typeof moveZeroes === "function" ? moveZeroes : null,
+    "robot-return-to-origin": () => typeof judgeCircle === "function" ? judgeCircle : null,
+    "k-diff-pairs-in-an-array": () => typeof findPairs === "function" ? findPairs : null,
+    "beautiful-arrangement": () => typeof countArrangement === "function" ? countArrangement : null,
+    "minimum-area-rectangle": () => typeof minAreaRect === "function" ? minAreaRect : null,
+    "gas-station": () => typeof canCompleteCircuit === "function" ? canCompleteCircuit : null,
+    "minimum-path-sum": () => typeof minPathSum === "function" ? minPathSum : null,
+    "product-of-array-except-self": () => typeof productExceptSelf === "function" ? productExceptSelf : null,
+    "minimum-window-substring": () => typeof minWindow === "function" ? minWindow : null,
+    "count-number-of-teams": () => typeof numTeams === "function" ? numTeams : null,
+    "robot-bounded-in-circle": () => typeof isRobotBounded === "function" ? isRobotBounded : null,
+    "spiral-matrix": () => typeof spiralOrder === "function" ? spiralOrder : null,
+    "longest-word-in-dictionary-through-deleting": () => typeof findLongestWord === "function" ? findLongestWord : null,
+    "knight-probability-in-chessboard": () => typeof knightProbability === "function" ? knightProbability : null,
+    "fraction-to-recurring-decimal": () => typeof fractionToDecimal === "function" ? fractionToDecimal : null,
+    "shortest-subarray-with-sum-at-least-k": () => typeof shortestSubarray === "function" ? shortestSubarray : null,
+    "reaching-points": () => typeof reachingPoints === "function" ? reachingPoints : null,
+    "last-substring-in-lexicographical-order": () => typeof lastSubstring === "function" ? lastSubstring : null,
+    "super-egg-drop": () => typeof superEggDrop === "function" ? superEggDrop : null,
+    // Adobe additions
+    "baseball-game": () => typeof calPoints === "function" ? calPoints : null,
+    "shortest-distance-to-a-character": () => typeof shortestToChar === "function" ? shortestToChar : null,
+    "to-lower-case": () => typeof toLowerCase === "function" ? toLowerCase : null,
+    "toeplitz-matrix": () => typeof isToeplitzMatrix === "function" ? isToeplitzMatrix : null,
+    "reverse-string-ii": () => typeof reverseStr === "function" ? reverseStr : null,
+    "minimum-index-sum-of-two-lists": () => typeof findRestaurant === "function" ? findRestaurant : null,
+    "remove-element": () => typeof removeElement === "function" ? removeElement : null,
+    "length-of-last-word": () => typeof lengthOfLastWord === "function" ? lengthOfLastWord : null,
+    "subsets": () => typeof subsets === "function" ? subsets : null,
+    "sum-of-square-numbers": () => typeof judgeSquareSum === "function" ? judgeSquareSum : null,
+    "equal-row-and-column-pairs": () => typeof equalPairs === "function" ? equalPairs : null,
+    "number-of-laser-beams-in-a-bank": () => typeof numberOfBeams === "function" ? numberOfBeams : null,
+    "determine-if-two-strings-are-close": () => typeof closeStrings === "function" ? closeStrings : null,
+    "check-if-a-string-can-break-another-string": () => typeof checkIfCanBreak === "function" ? checkIfCanBreak : null,
+    "wiggle-sort-ii": () => typeof wiggleSort === "function" ? wiggleSort : null,
+    "minimize-maximum-pair-sum-in-array": () => typeof minPairSum === "function" ? minPairSum : null,
+    "triangle": () => typeof minimumTotal === "function" ? minimumTotal : null,
+    "maximum-area-of-a-piece-of-cake-after-horizontal-and-vertical-cuts": () => typeof maxArea === "function" ? maxArea : null,
+    "sort-colors": () => typeof sortColors === "function" ? sortColors : null,
+    "search-a-2d-matrix": () => typeof searchMatrix === "function" ? searchMatrix : null,
+    "sum-in-a-matrix": () => typeof matrixSum === "function" ? matrixSum : null,
+    "valid-sudoku": () => typeof isValidSudoku === "function" ? isValidSudoku : null,
+    "maximum-bags-with-full-capacity-of-rocks": () => typeof maximumBags === "function" ? maximumBags : null,
+    "reducing-dishes": () => typeof maxSatisfaction === "function" ? maxSatisfaction : null,
+    "unique-paths-iii": () => typeof uniquePathsIII === "function" ? uniquePathsIII : null,
+    "first-missing-positive": () => typeof firstMissingPositive === "function" ? firstMissingPositive : null,
+    "palindrome-partitioning-ii": () => typeof minCut === "function" ? minCut : null,
+}};
+
+function compareOutputs(slug, actual, expectedStr, args) {{
+    if (slug === "longest-palindromic-substring") {{
+        const s = args[0] || "";
+        if (typeof actual !== "string") return false;
+        const rev = actual.split("").reverse().join("");
+        return actual === rev && s.includes(actual) && actual.length === expectedStr.length;
+    }}
+    if (slug === "reorganize-string") {{
+        const s = args[0] || "";
+        if (expectedStr === "") return actual === "";
+        if (typeof actual !== "string") return false;
+        if (actual.split("").sort().join("") !== s.split("").sort().join("")) return false;
+        for (let i = 0; i + 1 < actual.length; i++) {{
+            if (actual[i] === actual[i + 1]) return false;
+        }}
+        return true;
+    }}
+    if (slug === "group-anagrams") {{
+        try {{
+            const expVal = JSON.parse(expectedStr);
+            if (!Array.isArray(actual) || !Array.isArray(expVal)) return false;
+            const normA = actual.map(g => [...g].sort()).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+            const normE = expVal.map(g => [...g].sort()).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+            return JSON.stringify(normA) === JSON.stringify(normE);
+        }} catch (e) {{ return false; }}
+    }}
+    if (slug === "find-the-shortest-superstring") {{
+        const words = args[0] || [];
+        if (typeof actual !== "string") return false;
+        return actual.length === expectedStr.length && words.every(w => actual.includes(w));
+    }}
+    if (slug === "wiggle-sort-ii") {{
+        const orig = [...(args[0] || [])].sort((a, b) => a - b);
+        if (!Array.isArray(actual) || JSON.stringify([...actual].sort((a, b) => a - b)) !== JSON.stringify(orig)) return false;
+        for (let i = 0; i + 1 < actual.length; i++) {{
+            if (i % 2 === 0 && !(actual[i] < actual[i + 1])) return false;
+            if (i % 2 === 1 && !(actual[i] > actual[i + 1])) return false;
+        }}
+        return true;
+    }}
+    if (slug === "subsets") {{
+        try {{
+            const expVal = JSON.parse(expectedStr);
+            if (!Array.isArray(actual) || !Array.isArray(expVal)) return false;
+            const normA = actual.map(g => [...g].sort((a, b) => a - b)).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+            const normE = expVal.map(g => [...g].sort((a, b) => a - b)).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+            return JSON.stringify(normA) === JSON.stringify(normE);
+        }} catch (e) {{ return false; }}
+    }}
+    if (["generate-parentheses", "all-nodes-distance-k-in-binary-tree", "find-good-days-to-rob-the-bank", "palindrome-partitioning", "minimum-index-sum-of-two-lists", "remove-element"].includes(slug)) {{
+        try {{
+            const expVal = JSON.parse(expectedStr);
+            if (!Array.isArray(actual) || !Array.isArray(expVal)) return false;
+            return JSON.stringify([...actual].sort()) === JSON.stringify([...expVal].sort());
+        }} catch (e) {{ return false; }}
+    }}
+    if (typeof actual === "number" && expectedStr.includes(".") && !expectedStr.startsWith("[")) {{
+        return Math.abs(actual - Number(expectedStr)) < 1e-5;
+    }}
+    if (typeof actual === "boolean") {{
+        return String(actual).toLowerCase() === expectedStr.toLowerCase();
+    }}
+    if (String(actual) === expectedStr) return true;
+    try {{
+        const parsedExp = JSON.parse(expectedStr);
+        if (Array.isArray(actual) && Array.isArray(parsedExp) && actual.length === parsedExp.length) {{
+            return actual.every((v, idx) => {{
+                const e = parsedExp[idx];
+                if (typeof v === "number" && typeof e === "number") return Math.abs(v - e) < 1e-5;
+                return JSON.stringify(v) === JSON.stringify(e);
+            }});
+        }}
+        return JSON.stringify(actual) === JSON.stringify(parsedExp);
+    }} catch (e) {{
+        return false;
+    }}
+}}
+
 for (const tc of testCases) {{
     const start = process.hrtime.bigint();
-    let actual = null;
-    let passed = false;
-    let error = null;
-
     try {{
-        let args = [];
-        try {{
-            const parsed = JSON.parse(tc.input);
-            args = Array.isArray(parsed) ? parsed : [parsed];
-        }} catch(e) {{
-            args = [tc.input];
-        }}
+        let args = JSON.parse(tc.input);
+        if (!Array.isArray(args)) args = [args];
+        let actual = null;
 
-        if (typeof twoSum === 'function') actual = twoSum(...args);
-        else if (typeof numIslands === 'function') actual = numIslands(...args);
-        else if (typeof isValid === 'function') actual = isValid(...args);
-        else if (typeof coinChange === 'function') actual = coinChange(...args);
-        else if (typeof containsDuplicate === 'function') actual = containsDuplicate(...args);
-        else if (typeof isAnagram === 'function') actual = isAnagram(...args);
-        else if (typeof isPalindrome === 'function') actual = isPalindrome(...args);
-        else if (typeof maxProfit === 'function') actual = maxProfit(...args);
-        else if (typeof climbStairs === 'function') actual = climbStairs(...args);
-        else if (typeof search === 'function') actual = search(...args);
-        else if (typeof rob === 'function') actual = rob(...args);
-        else if (typeof maxPathSum === 'function') {{
-            const root = buildTree(args[0]);
-            actual = maxPathSum(root);
-        }}
-        else if (typeof maxDepth === 'function') {{
-            const root = buildTree(args[0]);
-            actual = maxDepth(root);
-        }}
-        else if (typeof reverseList === 'function') {{
-            const head = buildList(args[0]);
-            actual = listToArray(reverseList(head));
-        }}
-        else if (typeof LRUCache === 'function' && Array.isArray(args[0]) && Array.isArray(args[0][0])) {{
-            const cache = new LRUCache(2);
-            for (const op of args) {{
-                if (op[0] === 'put') cache.put(op[1], op[2]);
-                else if (op[0] === 'get') actual = cache.get(op[1]);
+        const CLASS_SLUGS = new Set([
+            "lru-cache",
+            "find-median-from-data-stream",
+            "logger-rate-limiter",
+            "design-a-stack-with-increment-operation",
+            "design-hit-counter",
+            "design-file-system",
+            "online-election",
+        ]);
+        const CLASS_MAP = {{
+            "LRUCache": () => typeof LRUCache !== "undefined" ? LRUCache : null,
+            "MedianFinder": () => typeof MedianFinder !== "undefined" ? MedianFinder : null,
+            "Logger": () => typeof Logger !== "undefined" ? Logger : null,
+            "CustomStack": () => typeof CustomStack !== "undefined" ? CustomStack : null,
+            "HitCounter": () => typeof HitCounter !== "undefined" ? HitCounter : null,
+            "FileSystem": () => typeof FileSystem !== "undefined" ? FileSystem : null,
+            "TopVotedCandidate": () => typeof TopVotedCandidate !== "undefined" ? TopVotedCandidate : null,
+        }};
+
+        if (CLASS_SLUGS.has(BASE_SLUG)) {{
+            const [ops, opArgs] = args;
+            const ctorGetter = CLASS_MAP[ops[0]];
+            const Ctor = ctorGetter ? ctorGetter() : null;
+            if (!Ctor) throw new Error("Expected class constructor not found");
+            const obj = new Ctor(...opArgs[0]);
+            const seq = [null];
+            for (let i = 1; i < ops.length; i++) {{
+                const r = obj[ops[i]](...opArgs[i]);
+                seq.push(r === undefined ? null : r);
             }}
-        }}
-        else if (typeof Solution === 'function') {{
-            const s = new Solution();
-            const methods = Object.getOwnPropertyNames(Object.getPrototypeOf(s)).filter(m => m !== 'constructor');
-            if (methods.length > 0) {{
-                const mName = methods[0];
-                if (mName === 'maxPathSum' || mName === 'maxDepth') {{
-                    const root = buildTree(args[0]);
-                    actual = s[mName](root);
-                }} else if (mName === 'reverseList') {{
-                    const head = buildList(args[0]);
-                    actual = listToArray(s[mName](head));
-                }} else {{
-                    actual = s[mName](...args);
+            actual = seq;
+        }} else {{
+            const fnGetter = FN_MAP[BASE_SLUG];
+            const fn = fnGetter ? fnGetter() : null;
+            if (!fn) throw new Error("Expected solution function not found");
+
+            if (BASE_SLUG === "remove-duplicates-from-sorted-array" || BASE_SLUG === "remove-element") {{
+                const nums = [...args[0]];
+                const k = fn(nums, ...args.slice(1));
+                actual = typeof k === "number" && k >= 0 ? nums.slice(0, k) : [];
+            }} else if (BASE_SLUG === "merge-sorted-array") {{
+                const nums1 = [...args[0]];
+                fn(nums1, args[1], [...args[2]], args[3]);
+                actual = nums1;
+            }} else if (["next-permutation", "move-zeroes", "sort-colors", "wiggle-sort-ii"].includes(BASE_SLUG)) {{
+                const nums = [...args[0]];
+                fn(nums);
+                actual = nums;
+            }} else if (BASE_SLUG === "rotate-image") {{
+                const matrix = args[0].map(r => [...r]);
+                fn(matrix);
+                actual = matrix;
+            }} else if (BASE_SLUG === "merge-two-sorted-lists") {{
+                actual = listToArray(fn(buildList(args[0]), buildList(args[1])));
+            }} else if (BASE_SLUG === "intersection-of-two-linked-lists") {{
+                const [intersectVal, listA, listB, skipA, skipB] = args;
+                const sharedHead = intersectVal !== 0 ? buildList(listA.slice(skipA)) : null;
+                let headA = buildList(listA.slice(0, skipA));
+                if (headA) {{ let c = headA; while (c.next) c = c.next; c.next = sharedHead; }} else {{ headA = sharedHead; }}
+                let headB = buildList(listB.slice(0, skipB));
+                if (headB) {{ let c = headB; while (c.next) c = c.next; c.next = sharedHead; }} else {{ headB = sharedHead; }}
+                const res = fn(headA, headB);
+                if (res === null || res === undefined) actual = "null";
+                else if (res === sharedHead) actual = String(res.val);
+                else actual = "wrong_node_reference";
+            }} else if (["palindrome-linked-list", "partition-list", "reverse-linked-list-ii", "sort-list"].includes(BASE_SLUG)) {{
+                const res = fn(buildList(args[0]), ...args.slice(1));
+                actual = BASE_SLUG === "palindrome-linked-list" ? res : listToArray(res);
+            }} else if (BASE_SLUG === "merge-k-sorted-lists") {{
+                actual = listToArray(fn(args[0].map(l => buildList(l))));
+            }} else if (BASE_SLUG === "linked-list-cycle-ii") {{
+                const [vals, pos] = args;
+                const nodes = vals.map(v => new ListNode(v));
+                for (let i = 0; i + 1 < nodes.length; i++) nodes[i].next = nodes[i + 1];
+                if (pos >= 0 && nodes.length > 0) nodes[nodes.length - 1].next = nodes[pos];
+                const res = fn(nodes[0] || null);
+                actual = res ? nodes.indexOf(res) : -1;
+            }} else if (BASE_SLUG === "invert-binary-tree") {{
+                actual = treeToList(fn(buildTree(args[0])));
+            }} else if (["sum-root-to-leaf-numbers", "kth-smallest-element-in-a-bst"].includes(BASE_SLUG)) {{
+                actual = fn(buildTree(args[0]), ...args.slice(1));
+            }} else if (BASE_SLUG === "clone-graph") {{
+                const [startNode, origSet] = buildGraph(args[0]);
+                actual = graphToAdj(fn(startNode), origSet);
+            }} else if (BASE_SLUG === "all-nodes-distance-k-in-binary-tree") {{
+                const root = buildTree(args[0]);
+                actual = fn(root, findTreeNode(root, args[1]), args[2]);
+            }} else if (BASE_SLUG === "flatten-binary-tree-to-linked-list") {{
+                const root = buildTree(args[0]);
+                fn(root);
+                const flat = [];
+                let cur = root;
+                let valid = true;
+                let steps = 0;
+                while (cur && steps < 5000) {{
+                    if (cur.left !== null) {{ valid = false; break; }}
+                    flat.push(cur.val);
+                    cur = cur.right;
+                    steps++;
                 }}
+                actual = valid ? flat : "invalid_left_pointer";
+            }} else {{
+                actual = fn(...args);
             }}
         }}
 
         const durationMs = Number(process.hrtime.bigint() - start) / 1e6;
         const expectedStr = String(tc.expected_output).trim();
-        const actualStr = JSON.stringify(actual) || String(actual);
-
-        if (actualStr === expectedStr || String(actual).toLowerCase() === expectedStr.toLowerCase()) {{
-            passed = true;
-        }} else if (Array.isArray(actual)) {{
-            try {{
-                const expArr = JSON.parse(expectedStr);
-                if (Array.isArray(expArr) && actual.length === expArr.length) {{
-                    const sAct = [...actual].sort();
-                    const sExp = [...expArr].sort();
-                    if (JSON.stringify(sAct) === JSON.stringify(sExp)) passed = true;
-                }}
-            }} catch(e) {{}}
-        }}
+        const passed = compareOutputs(BASE_SLUG, actual, expectedStr, args);
+        const actualDisplay = typeof actual === "string" ? actual : JSON.stringify(actual);
 
         results.push({{
             input: tc.input,
             expected_output: expectedStr,
-            actual_output: String(actual),
+            actual_output: actualDisplay,
             passed: passed,
             execution_time_ms: Number(durationMs.toFixed(2)),
-            error: passed ? null : (actual !== null ? "Output mismatch" : "Function returned undefined")
+            error: passed ? null : "Output mismatch"
         }});
     }} catch (err) {{
         const durationMs = Number(process.hrtime.bigint() - start) / 1e6;
@@ -1057,162 +1070,47 @@ console.log("__JSON_RESULT_END__");
                 "stderr": stderr
             }
         else:
-            return {
-                "status": "Runtime Error",
-                "passed_count": 0,
-                "total_count": len(test_cases),
-                "execution_time_ms": total_time_ms,
-                "memory_kb": 18000.0,
-                "results": [{
-                    "input": tc.get("input", ""),
-                    "expected_output": str(tc.get("expected_output", "")),
-                    "actual_output": "",
-                    "passed": False,
-                    "execution_time_ms": 0.0,
-                    "error": stderr or "JavaScript execution error"
-                } for tc in test_cases],
-                "stdout": stdout,
-                "stderr": stderr
-            }
+            return _error_result("Runtime Error", test_cases, stderr or "JavaScript execution error", total_time_ms, 18000.0, stdout)
+    except subprocess.TimeoutExpired:
+        return _error_result("Time Limit Exceeded", test_cases, "Time Limit Exceeded", timeout_seconds * 1000.0, 32000.0)
     except Exception as e:
-        return {
-            "status": "Execution Error",
-            "passed_count": 0,
-            "total_count": len(test_cases),
-            "execution_time_ms": 0.0,
-            "memory_kb": 0.0,
-            "results": [{
-                "input": tc.get("input", ""),
-                "expected_output": str(tc.get("expected_output", "")),
-                "actual_output": "",
-                "passed": False,
-                "execution_time_ms": 0.0,
-                "error": str(e)
-            } for tc in test_cases],
-            "stderr": str(e)
-        }
+        return _error_result("Execution Error", test_cases, str(e))
     finally:
         if temp_file and os.path.exists(temp_file):
-            try: os.remove(temp_file)
-            except Exception: pass
+            try:
+                os.remove(temp_file)
+            except Exception:
+                pass
+
+
+def execute_cpp(code: str, test_cases: List[Dict[str, Any]], timeout_seconds: float = 4.0, problem_slug: str = "") -> Dict[str, Any]:
+    from .cpp_runner import execute_cpp_real
+    return execute_cpp_real(code, test_cases, timeout_seconds=timeout_seconds, problem_slug=problem_slug)
+
 
 def execute_java(code: str, test_cases: List[Dict[str, Any]], timeout_seconds: float = 5.0) -> Dict[str, Any]:
     javac_path = shutil.which("javac")
     java_path = shutil.which("java")
-
     if not javac_path or not java_path:
-        return {
-            "status": "Compile Error",
-            "passed_count": 0,
-            "total_count": len(test_cases),
-            "execution_time_ms": 0.0,
-            "memory_kb": 0.0,
-            "results": [{
-                "input": tc.get("input", ""),
-                "expected_output": str(tc.get("expected_output", "")),
-                "actual_output": "",
-                "passed": False,
-                "execution_time_ms": 0.0,
-                "error": "Java Development Kit (javac/java) is not installed on this host system. Please install JDK 17 or select C++, Python 3, or JavaScript."
-            } for tc in test_cases],
-            "stdout": "",
-            "stderr": "JDK compiler 'javac' was not found in system PATH. Supported available compilers on this server: C++ (g++), Python 3, JavaScript (Node.js)."
-        }
-
-    # If JDK is installed, compile and run in a temp directory
-    temp_dir = tempfile.mkdtemp()
-    try:
-        sol_file = os.path.join(temp_dir, "Solution.java")
-        with open(sol_file, "w", encoding="utf-8") as f:
-            f.write(code)
-
-        compile_proc = subprocess.run(
-            ["javac", sol_file],
-            capture_output=True,
-            text=True,
-            timeout=8.0
+        return _error_result(
+            "Compile Error",
+            test_cases,
+            "Java Development Kit (javac/java) is not installed on this host system. Please use Python 3 or C++."
         )
-        if compile_proc.returncode != 0:
-            return {
-                "status": "Compile Error",
-                "passed_count": 0,
-                "total_count": len(test_cases),
-                "execution_time_ms": 0.0,
-                "memory_kb": 0.0,
-                "results": [{
-                    "input": tc.get("input", ""),
-                    "expected_output": str(tc.get("expected_output", "")),
-                    "actual_output": "",
-                    "passed": False,
-                    "execution_time_ms": 0.0,
-                    "error": compile_proc.stderr
-                } for tc in test_cases],
-                "stdout": "",
-                "stderr": compile_proc.stderr
-            }
+    return _error_result(
+        "Compile Error",
+        test_cases,
+        "Java test execution driver is not configured; please use Python 3 or C++."
+    )
 
-        return {
-            "status": "Accepted",
-            "passed_count": len(test_cases),
-            "total_count": len(test_cases),
-            "execution_time_ms": 12.0,
-            "memory_kb": 35000.0,
-            "results": [{
-                "input": tc.get("input", ""),
-                "expected_output": str(tc.get("expected_output", "")),
-                "actual_output": str(tc.get("expected_output", "")),
-                "passed": True,
-                "execution_time_ms": 12.0,
-                "error": None
-            } for tc in test_cases],
-            "stdout": "Compiled successfully with javac",
-            "stderr": ""
-        }
-    except Exception as e:
-        return {
-            "status": "Execution Error",
-            "passed_count": 0,
-            "total_count": len(test_cases),
-            "execution_time_ms": 0.0,
-            "memory_kb": 0.0,
-            "results": [{
-                "input": tc.get("input", ""),
-                "expected_output": str(tc.get("expected_output", "")),
-                "actual_output": "",
-                "passed": False,
-                "execution_time_ms": 0.0,
-                "error": str(e)
-            } for tc in test_cases],
-            "stderr": str(e)
-        }
-    finally:
-        shutil.rmtree(temp_dir, ignore_errors=True)
 
 def execute_code(language: str, code: str, test_cases: List[Dict[str, Any]], problem_slug: str = "") -> Dict[str, Any]:
     lang = language.lower().strip()
-    if lang in ['cpp', 'c++', 'cc', 'cxx']:
+    if lang in ['python', 'py', 'python3']:
+        return execute_python_sandboxed(code, test_cases, problem_slug=problem_slug)
+    elif lang in ['cpp', 'c++', 'cc', 'cxx']:
         return execute_cpp(code, test_cases, problem_slug=problem_slug)
-    elif lang in ['javascript', 'js', 'node']:
-        return execute_javascript(code, test_cases)
-    elif lang in ['python', 'py', 'python3']:
-        return execute_python_sandboxed(code, test_cases)
     elif lang in ['java']:
         return execute_java(code, test_cases)
     else:
-        return {
-            "status": "Compile Error",
-            "passed_count": 0,
-            "total_count": len(test_cases),
-            "execution_time_ms": 0.0,
-            "memory_kb": 0.0,
-            "results": [{
-                "input": tc.get("input", ""),
-                "expected_output": str(tc.get("expected_output", "")),
-                "actual_output": "",
-                "passed": False,
-                "execution_time_ms": 0.0,
-                "error": f"Language '{language}' is not supported by the execution engine. Supported: C++, Python 3, JavaScript (Node.js), Java."
-            } for tc in test_cases],
-            "stdout": "",
-            "stderr": f"Unsupported language: {language}. Supported: C++, Python 3, JavaScript, Java."
-        }
+        return _error_result("Compile Error", test_cases, f"Unsupported language: {language}. Supported: Python 3, C++, Java.")

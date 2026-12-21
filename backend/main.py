@@ -1,9 +1,10 @@
+import os
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from .database import engine, Base
 from .seed_data import seed_database
-from .routes import auth, problems, submissions, ai_coach, mock_interview, roadmap, analytics, notes
+from .routes import auth, problems, submissions, analytics, notes
 
 # Create tables and seed data
 Base.metadata.create_all(bind=engine)
@@ -18,22 +19,32 @@ app = FastAPI(
     version="2.0.0"
 )
 
-# CORS configuration
+# CORS configuration (explicit origins)
+_default_origins = "http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173,http://localhost:4173"
+allowed_origins = [
+    o.strip() for o in os.getenv("ALLOWED_ORIGINS", _default_origins).split(",") if o.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
 
 # Include route routers
 app.include_router(auth.router)
 app.include_router(problems.router)
 app.include_router(submissions.router)
-app.include_router(ai_coach.router)
-app.include_router(mock_interview.router)
-app.include_router(roadmap.router)
 app.include_router(analytics.router)
 app.include_router(notes.router)
 

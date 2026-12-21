@@ -2,86 +2,103 @@
 
 <br/>
 
-```
+```text
   ████████╗███████╗███████╗████████╗ ██████╗ ██████╗ ██████╗ ███████╗
-     ██╔══╝██╔════╝██╔════╝╚══██╔══╝██╔════╝██╔═══██╗██╔══██╗██╔════╝
+  ╚══██╔══╝██╔════╝██╔════╝╚══██╔══╝██╔════╝██╔═══██╗██╔══██╗██╔════╝
      ██║   █████╗  █████╗     ██║   ██║     ██║   ██║██║  ██║█████╗  
      ██║   ██╔══╝  ██╔══╝     ██║   ██║     ██║   ██║██║  ██║██╔══╝  
      ██║   ███████╗███████╗   ██║   ╚██████╗╚██████╔╝██████╔╝███████╗
      ╚═╝   ╚══════╝╚══════╝   ╚═╝    ╚═════╝ ╚═════╝ ╚═════╝ ╚══════╝
 ```
 
-# 🚀 TeetCode
-### *The Next-Generation Algorithmic Mastery Platform*
+### *Precision Interview Prep · Curated Tracks · Instant Complexity Benchmarking*
 
 <br/>
 
-> **"Don't just memorize solutions — understand *why* they work."**
+[![Curated by Tanmay Chouhan](https://img.shields.io/badge/Curated%20by-Tanmay%20Chouhan-FFA116?style=for-the-badge&logo=github&logoColor=black)](https://github.com/tanmaychouhan28)
+[![Problems](https://img.shields.io/badge/Problems-140%2B%20Verified-00B8A3?style=for-the-badge)](#company-tracks)
+[![Languages](https://img.shields.io/badge/Languages-Python%203%20%7C%20C%2B%2B%20%7C%20Java-2CBB5D?style=for-the-badge)](#-platform-highlights)
+[![React 19](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.100%2B-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 
 <br/>
 
-[![Made by Tanmay](https://img.shields.io/badge/Made%20by-Tanmay%20Chouhan-orange?style=for-the-badge&logo=github)](https://github.com/tanmaychouhan28)
-[![React](https://img.shields.io/badge/React-18+-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://reactjs.org)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.0+-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://typescriptlang.org)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
-[![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
-
-<br/>
+[✨ Curator's Note](#-curators-note--personal-perspective-by-tanmay-chouhan) •
+[🚀 Highlights](#-platform-highlights) •
+[🏢 Company Tracks](#-company-tracks) •
+[🏗️ Architecture](#%EF%B8%8F-system-architecture) •
+[⚡ Quickstart](#-quickstart)
 
 ---
 
 </div>
 
-## 🎯 What is TeetCode?
+## ✨ Curator's Note — Personal Perspective by Tanmay Chouhan
 
-**TeetCode** is a premium coding interview preparation platform built from the ground up by **Tanmay Chouhan**. It combines the clean, focused problem-solving interface inspired by LeetCode with an intelligent **Socratic AI Mentor** that teaches you *how to think*, not just what to code.
-
-Whether you're grinding for FAANG, preparing for quant interviews, or leveling up your algorithmic thinking — TeetCode has you covered.
+> [!IMPORTANT]
+> **An Opinionated Blueprint, Not a Random Dump**
+>
+> Every single question inside **TeetCode** is hand-picked and reflects the **personal opinion and interview philosophy of Tanmay Chouhan**.
+>
+> Rather than overwhelming you with thousands of repetitive, low-signal problems, this collection is a deliberate, high-conviction selection of **140+ problems** across **Amazon, Microsoft, Google, Atlassian, Goldman Sachs, and Adobe** — chosen to sharpen pattern recognition, edge-case discipline, and complexity intuition.
+>
+> *Solve less. Understand deeper. Benchmark every submission against the optimal bound.*
+> — **Tanmay Chouhan**
 
 ---
 
-## ✨ Features at a Glance
+## 🚀 Platform Highlights
 
 <table>
 <tr>
-<td width="50%">
+<td width="50%" valign="top">
 
-### 🧠 Socratic AI Mentorship
-An AI coach that asks you the right questions — guiding your reasoning step by step, never giving away answers too early. Think of it as a world-class tutor available 24/7.
+### 🏢 6 Company-Targeted Tracks
+- Dedicated tracks for **Amazon**, **Microsoft**, **Google**, **Atlassian**, **Goldman Sachs**, and **Adobe**
+- Dynamic company-themed workspace accents & difficulty breakdowns
+- Cross-company deduplicated progress tracking
 
 </td>
-<td width="50%">
+<td width="50%" valign="top">
 
-### 💻 Real-Time Code Execution
-Write and run code in **C++17, Python 3, Java 17, and JavaScript (Node.js)** instantly inside the browser — no setup needed.
+### 💻 Sandboxed Code Execution
+- **Python 3** (AST-validated sandbox), **C++ (GCC C++14)**, and **Java**
+- Custom test case runner + full public & hidden test suite verification
+- Support for in-place mutations, linked lists, trees, graphs, and class-design problems
 
 </td>
 </tr>
 <tr>
-<td width="50%">
+<td width="50%" valign="top">
+
+### ⏱️ Auto-Submissions & Complexity Engine
+- Automatically opens the **Submissions** view right after submitting
+- Computes your code's **Time & Space Complexity** on every submission
+- Side-by-side comparison against the **Best Possible Complexity** with an `Optimal` / `Can Be Optimized` badge
+
+</td>
+<td width="50%" valign="top">
+
+### 🔐 Private Accounts & Backend Persistence
+- Private user IDs with **bcrypt** password hashing and **JWT** auth
+- Personal IDs are never exposed publicly — only `tanmay` is available as a one-click public demo ID
+- Full login/logout session history, streaks, submissions, and notes stored in **SQLite** (`dsa_coach.db`)
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
 
 ### 🔓 5-Tier Progressive Hints
-Stuck? Unlock hints gradually — from a nudge about the concept, all the way to a full reference solution. You choose how much help you need.
+- Unlock hints gradually from a subtle directional nudge to the full optimal approach
+- Keeps you thinking before revealing the final complexity & walkthrough
 
 </td>
-<td width="50%">
+<td width="50%" valign="top">
 
-### 📊 Deep Mistake Diagnostics
-Every wrong submission gets analyzed. TeetCode tells you *why* it failed — off-by-one errors, wrong invariant, edge case missed — so you learn, not just retry.
-
-</td>
-</tr>
-<tr>
-<td width="50%">
-
-### 🗺️ Personalized Roadmap
-14 sequential DSA modules — from Arrays & Hashing to Dynamic Programming. Track your mastery, identify weaknesses, and follow a structured path.
-
-</td>
-<td width="50%">
-
-### 🎤 Mock Interview Simulator
-Simulate real technical interviews with a Socratic AI interviewer. Get evaluated on logic, communication, and problem-solving with a full debrief scorecard.
+### 📊 Analytics & Personal Notes
+- Track solved counts, accuracy, weekly velocity, and topic mastery
+- Built-in personal notes workspace organized by topic and tags
 
 </td>
 </tr>
@@ -89,130 +106,128 @@ Simulate real technical interviews with a Socratic AI interviewer. Get evaluated
 
 ---
 
-## 🎨 Design Philosophy
+## 🏢 Company Tracks
 
-TeetCode is built with a **developer-first, distraction-free** aesthetic:
+<div align="center">
 
-| Element | Value | Purpose |
-|---|---|---|
-| 🎨 Base Background | `#1A1A1A` | LeetCode-accurate dark canvas |
-| 📦 Card Surface | `#262626` | Elevated content areas |
-| 🟢 Easy Difficulty | `#00B8A3` | Emerald Green |
-| 🟡 Medium Difficulty | `#FFA116` | Amber Gold |
-| 🔴 Hard Difficulty | `#FF375F` | Crimson Rose |
-| ✅ Submit Action | `#2CBB5D` | LeetCode Green |
-| 🔤 Code Font | `JetBrains Mono` | Precision monospace |
-| 🔤 UI Font | `Inter` | Clean sans-serif |
+| Company | Signature Focus Areas |
+| :--- | :--- |
+| 🟠 **Amazon** | Sliding Window, Monotonic Stack, Trees, Graphs, Heaps & Design (`LRU Cache`, `MedianFinder`) |
+| 🔵 **Microsoft** | Arrays, Linked Lists, Bit Manipulation, Permutations, Strings & Dynamic Programming |
+| 🟢 **Google** | Backtracking, Graph Traversal, Matrix DP, Histograms & Hard Optimization |
+| 🔷 **Atlassian** | Rate Limiters, Hit Counters, File Systems, Voting/Ranking & Shortest Paths |
+| 🟡 **Goldman Sachs** | Math & Number Theory, Prefix Sums, Intervals, Probability DP & Subarray Optimization |
+| 🔴 **Adobe** | Greedy, Matrix Traversal, String Transformations, Sorting & Palindromic DP |
+
+</div>
+
+---
+
+## 🏗️ System Architecture
+
+```mermaid
+flowchart LR
+    A["React 19 + Monaco IDE<br/>(Port 5173)"] -->|"/api/* (Vite Proxy)"| B["FastAPI + Security Middleware<br/>(Port 8000)"]
+    B -->|"Auth & Sessions"| C["JWT + bcrypt + SQLite<br/>(dsa_coach.db)"]
+    B -->|"Run / Submit"| D["Sandboxed Runner<br/>(Python AST / GCC C++14)"]
+    D -->|"AST & Loop Analysis"| E["Complexity Engine<br/>(Your O(?) vs Best O(?))"]
+```
+
+> [!TIP]
+> **Security by Default**: Strict CORS origin allowlisting, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, payload size limits, Python AST module/builtin blocking, and C++ restricted header/syscall filtering are all enforced out of the box.
+
+---
+
+## 🎨 Design System
+
+<div align="center">
+
+| Surface / Token | Hex | Purpose |
+| :--- | :---: | :--- |
+| **Canvas** | `#121212` / `#1A1A1A` | Distraction-free dark IDE canvas |
+| **Elevated Card** | `#1E1E1E` / `#262626` | Panels, cards & editor chrome |
+| **Brand Accent** | `#FFA116` | Highlights, focus rings & Medium badge |
+| **Optimal / Easy** | `#00B8A3` | Emerald indicator for optimal complexity & Easy |
+| **Alert / Hard** | `#FF375F` | Crimson indicator for errors & Hard |
+| **Submit Action** | `#2CBB5D` | Primary submission action |
+
+</div>
 
 ---
 
 ## 🛠️ Tech Stack
 
-```
-Frontend                    Backend
-─────────────────────       ─────────────────────
-React 18 + TypeScript       FastAPI (Python 3.11)
-Vite (build tool)           SQLAlchemy ORM
-Tailwind CSS                SQLite / PostgreSQL
-Lucide React Icons          Google Gemini AI API
-Monaco-style Editor         Uvicorn ASGI Server
+```text
+Frontend                               Backend
+──────────────────────────────────     ──────────────────────────────────
+• React 19 + TypeScript 6              • FastAPI + Uvicorn (Python 3.13)
+• Vite 8 + Tailwind CSS v4             • SQLAlchemy ORM + SQLite
+• Monaco Editor (@monaco-editor/react) • JWT (python-jose) + bcrypt
+• Lucide React Icons                   • Python AST & GCC C++14 Runner
 ```
 
 ---
 
 ## ⚡ Quickstart
 
-### 🖥️ Frontend
+### 1️⃣ Start the Backend (`http://127.0.0.1:8000`)
 
 ```bash
-# Navigate to frontend
+pip install -r backend/requirements.txt
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+### 2️⃣ Start the Frontend (`http://127.0.0.1:5173`)
+
+```bash
 cd frontend
-
-# Install dependencies
 npm install
-
-# Start dev server (runs on http://localhost:5173)
 npm run dev
 ```
 
-### 🔧 Backend
+### 3️⃣ Run Verification Suites
 
 ```bash
-# Navigate to backend
-cd backend
+# Verify all 140 curated problems
+python test_all_problems.py
 
-# Install Python dependencies
-pip install -r requirements.txt
-
-# Start the API server (runs on http://localhost:8000)
-python -m backend.main
-```
-
-### 🗄️ Seed Problems
-
-```bash
-# Load the full problem database
-python backend/seed_data.py
+# Verify Python & C++ execution + security checks
+python test_runner_validation.py
 ```
 
 ---
 
 ## 📁 Project Structure
 
-```
+```text
 TeetCode/
-├── 📂 frontend/
-│   ├── 📂 src/
-│   │   ├── 📂 components/
-│   │   │   ├── 🧩 LandingPage.tsx       — Hero, features, CTA
-│   │   │   ├── 🧩 Navbar.tsx            — Top navigation bar
-│   │   │   ├── 🧩 Sidebar.tsx           — Left nav sidebar
-│   │   │   ├── 🧩 ProblemsView.tsx      — Problem catalog & filters
-│   │   │   ├── 🧩 ProblemWorkspace.tsx  — Split-screen IDE
-│   │   │   ├── 🧩 DashboardView.tsx     — User stats & heatmap
-│   │   │   ├── 🧩 RoadmapView.tsx       — Study plan modules
-│   │   │   ├── 🧩 MockInterviewView.tsx — AI interview simulator
-│   │   │   ├── 🧩 ProgressView.tsx      — Charts & analytics
-│   │   │   ├── 🧩 NotesView.tsx         — Personal algorithm notes
-│   │   │   └── 🧩 TeetCodeLogo.tsx      — Brand logo component
-│   │   ├── 📄 App.tsx                   — Root application
-│   │   └── 📄 index.css                 — Global design tokens
-│   └── 📄 index.html
+├── backend/
+│   ├── main.py                  # FastAPI app, CORS & security headers
+│   ├── database.py              # SQLAlchemy engine & session lifecycle
+│   ├── models.py                # User, Problem, Submission, Note, LoginEvent
+│   ├── schemas.py               # Validated Pydantic schemas & payload limits
+│   ├── auth.py                  # JWT & bcrypt authentication
+│   ├── runner.py                # Sandboxed Python runner & output matcher
+│   ├── cpp_runner.py            # GCC C++14 compiler, safety & test harness
+│   ├── complexity.py            # Time & space complexity analyzer
+│   ├── seed_data.py             # Idempotent 140-problem database seeder
+│   ├── problems_*.py            # Curated problem sets per company
+│   └── routes/                  # auth, problems, submissions, analytics, notes
 │
-├── 📂 backend/
-│   ├── 📄 main.py                       — FastAPI app & routes
-│   ├── 📄 seed_data.py                  — Problem seeder script
-│   └── 📄 requirements.txt
+├── frontend/
+│   └── src/
+│       ├── components/          # LoginPage, DashboardView, ProblemsView,
+│       │                        # ProblemWorkspace, CodeEditor, ProgressView,
+│       │                        # NotesView, SettingsView, Navbar, Sidebar
+│       ├── context/             # AuthContext
+│       ├── services/            # Typed API client (api.ts)
+│       ├── utils/               # Company themes & session storage helpers
+│       └── App.tsx              # Root router & layout
 │
-└── 📄 README.md                         — You are here!
+├── test_all_problems.py         # Full 140-problem verification suite
+├── test_runner_validation.py    # Python & C++ runner + security tests
+└── README.md
 ```
-
----
-
-## 🗺️ Learning Roadmap Modules
-
-| # | Module | Key Problems |
-|---|--------|-------------|
-| 1 | **Arrays & Hashing** | Two Sum, Contains Duplicate, Group Anagrams |
-| 2 | **Two Pointers** | Valid Palindrome, 3Sum, Container With Most Water |
-| 3 | **Sliding Window** | Best Time to Buy Stock, Longest Substring Without Repeating |
-| 4 | **Stack** | Valid Parentheses, Min Stack, Daily Temperatures |
-| 5 | **Binary Search** | Binary Search, Search Rotated Array, Find Minimum |
-| 6 | **Linked Lists** | Reverse Linked List, Merge Two Lists, Detect Cycle |
-| 7 | **Trees** | Invert Binary Tree, BFS, BST Validation, Serialize & Deserialize |
-| 8 | **Tries** | Implement Trie, Design Add & Search Words |
-| 9 | **Heap / Priority Queue** | Kth Largest, Task Scheduler, Merge K Sorted Lists |
-| 10 | **Backtracking** | Permutations, Subsets, N-Queens |
-| 11 | **Graphs** | Clone Graph, Number of Islands, Course Schedule |
-| 12 | **Advanced Graphs** | Dijkstra, Prim's MST, Network Delay Time |
-| 13 | **1D Dynamic Programming** | Climbing Stairs, House Robber, Coin Change |
-| 14 | **2D Dynamic Programming** | Unique Paths, Longest Common Subsequence |
-
----
-
-## 🤝 Contributing
-
-This project is built and maintained by **Tanmay Chouhan**. If you'd like to contribute, raise an issue or submit a pull request — all contributions are welcome!
 
 ---
 
@@ -220,13 +235,13 @@ This project is built and maintained by **Tanmay Chouhan**. If you'd like to con
 
 <br/>
 
-**Built with ❤️ by [Tanmay Chouhan](https://github.com/tanmaychouhan28)**
+**Crafted with ❤️ and personal conviction by [Tanmay Chouhan](https://github.com/tanmaychouhan28)**
 
-*"The best way to learn algorithms is to be asked the right questions."*
+*"Don't just pass test cases — understand why the optimal solution is optimal."*
 
 <br/>
 
-[![Star this repo](https://img.shields.io/github/stars/tanmaychouhan28/TeetCode?style=social)](https://github.com/tanmaychouhan28/TeetCode)
+[![Star on GitHub](https://img.shields.io/github/stars/tanmaychouhan28/TeetCode?style=social)](https://github.com/tanmaychouhan28/TeetCode)
 
 <br/>
 

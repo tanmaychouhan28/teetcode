@@ -11,18 +11,35 @@ class User(Base):
     username = Column(String(100), unique=True, index=True, nullable=False)
     full_name = Column(String(255), default="Tanmay")
     hashed_password = Column(String(255), nullable=False)
-    streak = Column(Integer, default=14)
-    last_active = Column(DateTime, default=datetime.datetime.utcnow)
+    streak = Column(Integer, default=0)
+    last_active = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     submissions = relationship("Submission", back_populates="user")
     notes = relationship("Note", back_populates="user")
-    interviews = relationship("MockInterview", back_populates="user")
+    login_events = relationship("LoginEvent", back_populates="user")
+
+
+class LoginEvent(Base):
+    __tablename__ = "login_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    event_type = Column(String(50), nullable=False)  # login, register, demo, logout
+    ip_address = Column(String(100), nullable=True)
+    user_agent = Column(String(255), nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    user = relationship("User", back_populates="login_events")
 
 class Problem(Base):
     __tablename__ = "problems"
 
     id = Column(Integer, primary_key=True, index=True)
+    leetcode_id = Column(Integer, index=True, nullable=False, default=1)
+    company = Column(String(100), index=True, nullable=False, default="Amazon")
+    section_order = Column(Integer, default=0)
     slug = Column(String(255), unique=True, index=True, nullable=False)
     title = Column(String(255), nullable=False)
     difficulty = Column(String(50), nullable=False) # Easy, Medium, Hard
@@ -73,21 +90,3 @@ class Note(Base):
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
 
     user = relationship("User", back_populates="notes")
-
-class MockInterview(Base):
-    __tablename__ = "mock_interviews"
-
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    company_type = Column(String(100), default="Top Tech / FAANG")
-    difficulty = Column(String(50), default="Medium")
-    topic = Column(String(100), default="Graphs")
-    duration_minutes = Column(Integer, default=45)
-    current_step = Column(Integer, default=1)
-    status = Column(String(50), default="in_progress") # in_progress, completed, abandoned
-    problem_data = Column(Text, nullable=True) # JSON problem info
-    transcript = Column(Text, default="[]") # JSON list of messages
-    final_report = Column(Text, nullable=True) # JSON assessment
-    created_at = Column(DateTime, default=datetime.datetime.utcnow)
-
-    user = relationship("User", back_populates="interviews")

@@ -11,6 +11,9 @@ export interface User {
 
 export interface ProblemListItem {
   id: number;
+  leetcode_id: number;
+  company: string;
+  section_order: number;
   slug: string;
   title: string;
   difficulty: Difficulty;
@@ -35,6 +38,8 @@ export interface HintTier {
 
 export interface ProblemDetail {
   id: number;
+  leetcode_id: number;
+  company: string;
   slug: string;
   title: string;
   difficulty: Difficulty;
@@ -75,54 +80,6 @@ export interface CodeRunResponse {
   stderr?: string;
 }
 
-export interface CodeQualityScore {
-  readability: string;
-  variable_naming: string;
-  unnecessary_operations: string;
-  edge_cases: string;
-  code_structure: string;
-}
-
-export interface AIReviewResponse {
-  correctness: string;
-  mistake_detection?: string | null;
-  time_complexity: string;
-  space_complexity: string;
-  time_complexity_optimal: string;
-  space_complexity_optimal: string;
-  code_quality: CodeQualityScore;
-  overall_summary: string;
-  recommendations: string[];
-}
-
-export interface AICoachMessage {
-  role: 'user' | 'assistant';
-  content: string;
-  timestamp?: string;
-}
-
-export interface AICoachResponse {
-  reply: string;
-  hint_level_provided?: number;
-  suggested_questions?: string[];
-  concept_breakdown?: Record<string, string>;
-}
-
-export interface RoadmapTopic {
-  id: string;
-  name: string;
-  description: string;
-  mastery: number;
-  problems_solved: number;
-  total_problems: number;
-  accuracy: number;
-  confidence: 'High' | 'Medium' | 'Low';
-  weak_areas: string[];
-  recommended_next: string[];
-  order: number;
-  status: 'completed' | 'in_progress' | 'current' | 'upcoming';
-}
-
 export interface NoteItem {
   id: number;
   topic: string;
@@ -133,48 +90,25 @@ export interface NoteItem {
   updated_at: string;
 }
 
-export interface MockInterviewReport {
-  problem_solving: string;
-  communication: string;
-  algorithm_choice: string;
-  code_quality: string;
-  complexity_analysis: string;
-  edge_cases: string;
-  strengths: string[];
-  areas_for_improvement: string[];
-  verdict: string;
-}
-
-export interface MockInterviewState {
-  interview_id: number;
-  step: number;
-  status: 'in_progress' | 'completed';
-  problem: {
-    id: number;
-    title: string;
-    difficulty: string;
-    description: string;
-    optimal_time: string;
-    starter_code: Record<string, string>;
-  };
-  transcript: {
-    role: 'user' | 'assistant';
-    content: string;
-    step: number;
-    code?: string;
-  }[];
-  final_report?: MockInterviewReport;
+export interface CompanyBreakdownItem {
+  total: number;
+  solved: number;
+  easy: { solved: number; total: number };
+  medium: { solved: number; total: number };
+  hard: { solved: number; total: number };
 }
 
 export interface AnalyticsData {
   summary: {
     problems_solved: number;
+    total_problems: number;
     current_streak: number;
     accuracy: number;
     weakest_topic: string;
     total_attempts: number;
     active_days_this_month: number;
   };
+  company_breakdown?: Record<string, CompanyBreakdownItem>;
   velocity_history: { week: string; solved: number; accuracy: number }[];
   topic_breakdown: { topic: string; accuracy: number; solved: number; total: number; status: string }[];
   difficulty_distribution: {
@@ -182,5 +116,4 @@ export interface AnalyticsData {
     medium: { solved: number; total: number; percentage: number };
     hard: { solved: number; total: number; percentage: number };
   };
-  common_mistakes: { type: string; frequency: number; description: string; remediation: string }[];
 }
